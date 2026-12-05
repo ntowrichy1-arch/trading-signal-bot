@@ -43,7 +43,7 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
 
   for (let i = 220; i < data.length; i++) {
     const history = data.slice(0, i + 1);
-    const r = calculateSignal(history, tf);
+    const r = calculateSignal(history, "BACKTEST", tf);
 
     if (!r) continue;
 
@@ -79,6 +79,487 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
   return stats;
 }
 
+
+function normalizeSymbol(symbol) {
+  return String(symbol || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function toYahooSymbol(symbol) {
+  const s = normalizeSymbol(symbol);
+
+  if (s.endsWith("USD")) {
+    const base = s.slice(0, -3);
+
+    if (CRYPTO.has(base)) {
+      return `${base}-USD`;
+    }
+
+    if (base.length === 3) {
+      return `${s}=X`;
+    }
+  }
+
+  if (s.length === 6) {
+    return `${s}=X`;
+  }
+
+  return s;
+}
+
+async function getCandles(symbol, timeframe) {
+  const config = TIMEFRAMES[timeframe];
+
+  if (!config) {
+    throw new Error("Unsupported timeframe.");
+  }
+
+  const yahooSymbol = toYahooSymbol(symbol);
+
+  const url =
+    `${YAHOO}/${encodeURIComponent(yahooSymbol)}` +
+    `?interval=${config.interval}` +
+    `&range=${config.range}` +
+    `&includePrePost=false` +
+    `&events=div%2Csplits`;
+
+  const response = await fetch(url, {
+    headers: {
+      "User-Agent": "Mozilla/5.0"
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Yahoo Finance error: ${response.status}`
+    );
+  }
+
+  const data = await response.json();
+  const result = data.chart?.result?.[0];
+
+  if (!result?.timestamp?.length) {
+    throw new Error(
+      `No market data returned for ${symbol} ${timeframe}`
+    );
+  }
+
+  const quote = result.indicators.quote[0];
+
+  const candles = [];
+
+  for (let i = 0; i < result.timestamp.length; i++) {
+    if (
+      quote.open[i] == null ||
+      quote.high[i] == null ||
+      quote.low[i] == null ||
+      quote.close[i] == null
+    ) {
+      continue;
+    }
+
+    candles.push({
+      time: result.timestamp[i],
+      open: quote.open[i],
+      high: quote.high[i],
+      low: quote.low[i],
+      close: quote.close[i],
+      volume: quote.volume?.[i] ?? 0
+    });
+  }
+
+  return candles;
+}
+
+function ema(candles, period) {
+  const result = [];
+  if (candles.length < period) return result;
+
+  let sum = 0;
+
+  for (let i = 0; i < period; i++) {
+    sum += candles[i].close;
+  }
+
+  let previous = sum / period;
+  result[period - 1] = previous;
+
+  const multiplier = 2 / (period + 1);
+
+  for (let i = period; i < candles.length; i++) {
+    previous =
+      (candles[i].close - previous) * multiplier + previous;
+
+    result[i] = previous;
+  }
+
+  return result;
+}
+
+function rsi(candles, period = 14) {
+  const result = [];
+  if (candles.length <= period) return result;
+
+  let gains = 0;
+  let losses = 0;
+
+  for (let i = 1; i <= period; i++) {
+    const change = candles[i].close - candles[i - 1].close;
+
+    if (change >= 0) gains += change;
+    else losses += Math.abs(change);
+  }
+
+  let avgGain = gains / period;
+  let avgLoss = losses / period;
+
+  result[period] =
+    avgLoss === 0 ? 100 : 100 - (100 / (1 + avgGain / avgLoss));
+
+  for (let i = period + 1; i < candles.length; i++) {
+    const change = candles[i].close - candles[i - 1].close;
+    const gain = change > 0 ? change : 0;
+    const loss = change < 0 ? Math.abs(change) : 0;
+
+    avgGain = ((avgGain * (period - 1)) + gain) / period;
+    avgLoss = ((avgLoss * (period - 1)) + loss) / period;
+
+    if (avgLoss === 0) result[i] = 100;
+    else {
+      const rs = avgGain / avgLoss;
+      result[i] = 100 - (100 / (1 + rs));
+    }
+  }
+
+  return result;
+}
+
+function atr(candles, period = 14) {
+  const result = [];
+  if (candles.length <= period) return result;
+
+  const tr = [];
+
+  for (let i = 0; i < candles.length; i++) {
+    if (i === 0) {
+      tr.push(candles[i].high - candles[i].low);
+    } else {
+      const previousClose = candles[i - 1].close;
+
+      tr.push(
+        Math.max(
+          candles[i].high - candles[i].low,
+          Math.abs(candles[i].high - previousClose),
+          Math.abs(candles[i].low - previousClose)
+        )
+      );
+    }
+  }
+
+  let sum = 0;
+
+  for (let i = 0; i < period; i++) {
+    sum += tr[i];
+  }
+
+  let previous = sum / period;
+  result[period - 1] = previous;
+
+  for (let i = period; i < candles.length; i++) {
+    previous =
+      ((previous * (period - 1)) + tr[i]) / period;
+
+    result[i] = previous;
+  }
+
+  return result;
+}
+
+function detectStructure(candles) {
+  if (!candles || candles.length < 40) {
+    return "NEUTRAL";
+  }
+
+  const recent = candles.slice(-20);
+  const previous = candles.slice(-40, -20);
+
+  const recentHigh = Math.max(...recent.map(c => c.high));
+  const recentLow = Math.min(...recent.map(c => c.low));
+
+  const previousHigh = Math.max(...previous.map(c => c.high));
+  const previousLow = Math.min(...previous.map(c => c.low));
+
+  if (
+    recentHigh > previousHigh &&
+    recentLow > previousLow
+  ) {
+    return "BULLISH";
+  }
+
+  if (
+    recentHigh < previousHigh &&
+    recentLow < previousLow
+  ) {
+    return "BEARISH";
+  }
+
+  return "NEUTRAL";
+}
+
+function findSupport(candles, price) {
+  const levels = [];
+
+  for (let i = 2; i < candles.length - 2; i++) {
+    const c = candles[i];
+
+    if (
+      c.low < candles[i - 1].low &&
+      c.low < candles[i - 2].low &&
+      c.low < candles[i + 1].low &&
+      c.low < candles[i + 2].low &&
+      c.low < price
+    ) {
+      levels.push(c.low);
+    }
+  }
+
+  if (!levels.length) return null;
+
+  return Math.max(...levels);
+}
+
+function findResistance(candles, price) {
+  const levels = [];
+
+  for (let i = 2; i < candles.length - 2; i++) {
+    const c = candles[i];
+
+    if (
+      c.high > candles[i - 1].high &&
+      c.high > candles[i - 2].high &&
+      c.high > candles[i + 1].high &&
+      c.high > candles[i + 2].high &&
+      c.high > price
+    ) {
+      levels.push(c.high);
+    }
+  }
+
+  if (!levels.length) return null;
+
+  return Math.min(...levels);
+}
+
+function calculateSignal(candles, symbol, timeframe) {
+  if (!candles || candles.length < 220) {
+    return {
+      symbol,
+      timeframe,
+      signal: "NO SIGNAL",
+      confirmation: "Not enough data."
+    };
+  }
+
+  const price = candles[candles.length - 1].close;
+
+  const ema20Values = ema(candles, 20);
+  const ema50Values = ema(candles, 50);
+  const ema200Values = ema(candles, 200);
+  const rsiValues = rsi(candles, 14);
+  const atrValues = atr(candles, 14);
+
+  const e20 = ema20Values[ema20Values.length - 1];
+  const e50 = ema50Values[ema50Values.length - 1];
+  const e200 = ema200Values[ema200Values.length - 1];
+
+  const currentRsi = rsiValues[rsiValues.length - 1];
+  const currentAtr = atrValues[atrValues.length - 1];
+
+  const structure = detectStructure(candles);
+
+  let trend = "NEUTRAL";
+
+  if (
+    price > e20 &&
+    e20 > e50 &&
+    e50 > e200 &&
+    structure === "BULLISH"
+  ) {
+    trend = "BULLISH";
+  }
+
+  if (
+    price < e20 &&
+    e20 < e50 &&
+    e50 < e200 &&
+    structure === "BEARISH"
+  ) {
+    trend = "BEARISH";
+  }
+
+  const recent = candles.slice(-8);
+
+  const bullishPullback = recent.some(
+    c => c.low <= e20 || c.low <= e50
+  );
+
+  const bearishPullback = recent.some(
+    c => c.high >= e20 || c.high >= e50
+  );
+
+  let pullback = "NONE";
+  let pullbackDirection = null;
+
+  if (trend === "BULLISH" && bullishPullback) {
+    pullback = "ACTIVE";
+    pullbackDirection = "BULLISH";
+  }
+
+  if (trend === "BEARISH" && bearishPullback) {
+    pullback = "ACTIVE";
+    pullbackDirection = "BEARISH";
+  }
+
+  const current = candles[candles.length - 1];
+  const previous = candles[candles.length - 2];
+
+  const body = Math.abs(current.close - current.open);
+  const range = Math.max(
+    current.high - current.low,
+    0.00000001
+  );
+
+  const bodyRatio = body / range;
+
+  let signal = "NO SIGNAL";
+  let confirmation = "Pullback has not confirmed its end.";
+
+  if (trend === "BULLISH" && pullback === "ACTIVE") {
+    const breakout = current.close > previous.high;
+
+    const momentum =
+      current.close > current.open &&
+      currentRsi > 50 &&
+      bodyRatio >= 0.45;
+
+    if (breakout && momentum) {
+      signal = "BUY";
+      confirmation =
+        "Bullish pullback ended with structure break and momentum confirmation.";
+    }
+  }
+
+  if (trend === "BEARISH" && pullback === "ACTIVE") {
+    const breakout = current.close < previous.low;
+
+    const momentum =
+      current.close < current.open &&
+      currentRsi < 50 &&
+      bodyRatio >= 0.45;
+
+    if (breakout && momentum) {
+      signal = "SELL";
+      confirmation =
+        "Bearish pullback ended with structure break and momentum confirmation.";
+    }
+  }
+
+  if (signal === "NO SIGNAL") {
+    return {
+      symbol,
+      timeframe,
+      signal,
+      price,
+      trend,
+      pullback,
+      pullbackDirection,
+      confirmation,
+      rsi: currentRsi,
+      atr: currentAtr,
+      entry: null,
+      stopLoss: null,
+      takeProfit: null,
+      riskReward: null,
+      structure
+    };
+  }
+
+  const entry = price;
+
+  let swingLow = Infinity;
+  let swingHigh = -Infinity;
+
+  for (const c of recent) {
+    swingLow = Math.min(swingLow, c.low);
+    swingHigh = Math.max(swingHigh, c.high);
+  }
+
+  let stopLoss;
+  let takeProfit;
+
+  if (signal === "BUY") {
+    stopLoss = swingLow - currentAtr * 0.25;
+
+    takeProfit = findResistance(candles, entry);
+
+    if (!takeProfit || takeProfit <= entry) {
+      takeProfit = entry + currentAtr * 3;
+    }
+  } else {
+    stopLoss = swingHigh + currentAtr * 0.25;
+
+    takeProfit = findSupport(candles, entry);
+
+    if (!takeProfit || takeProfit >= entry) {
+      takeProfit = entry - currentAtr * 3;
+    }
+  }
+
+  const risk = Math.abs(entry - stopLoss);
+  const reward = Math.abs(takeProfit - entry);
+  const riskReward = risk > 0 ? reward / risk : 0;
+
+  if (riskReward < 1.5) {
+    return {
+      symbol,
+      timeframe,
+      signal: "NO SIGNAL",
+      price,
+      trend,
+      pullback,
+      pullbackDirection,
+      confirmation:
+        confirmation + " Risk/reward below 1.5.",
+      rsi: currentRsi,
+      atr: currentAtr,
+      entry: null,
+      stopLoss: null,
+      takeProfit: null,
+      riskReward: Number(riskReward.toFixed(2)),
+      structure
+    };
+  }
+
+  return {
+    symbol,
+    timeframe,
+    signal,
+    price,
+    trend,
+    pullback,
+    pullbackDirection,
+    confirmation,
+    rsi: currentRsi,
+    atr: currentAtr,
+    entry,
+    stopLoss,
+    takeProfit,
+    riskReward: Number(riskReward.toFixed(2)),
+    structure
+  };
+}
+
 async function runBacktest(candles, tf, maxBars = 300) {
   const data = candles.slice(-maxBars);
   const trades = [];
@@ -99,7 +580,7 @@ async function runBacktest(candles, tf, maxBars = 300) {
     if (inTrade) continue;
 
     const history = data.slice(0, i + 1);
-    const result = calculateSignal(history, tf);
+    const result = calculateSignal(history, "BACKTEST", tf);
 
     if (!result || !["BUY", "SELL"].includes(result.signal)) {
       lastSignal = null;

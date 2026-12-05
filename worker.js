@@ -473,8 +473,6 @@ function calculateSignal(candles, symbol, timeframe) {
       atr: currentAtr,
       entry: null,
       stopLoss: null,
-      takeProfit: null,
-      riskReward: null,
       structure
     };
   }
@@ -490,49 +488,11 @@ function calculateSignal(candles, symbol, timeframe) {
   }
 
   let stopLoss;
-  let takeProfit;
 
   if (signal === "BUY") {
     stopLoss = swingLow - currentAtr * 0.25;
-
-    takeProfit = findResistance(candles, entry);
-
-    if (!takeProfit || takeProfit <= entry) {
-      takeProfit = entry + currentAtr * 3;
-    }
   } else {
     stopLoss = swingHigh + currentAtr * 0.25;
-
-    takeProfit = findSupport(candles, entry);
-
-    if (!takeProfit || takeProfit >= entry) {
-      takeProfit = entry - currentAtr * 3;
-    }
-  }
-
-  const risk = Math.abs(entry - stopLoss);
-  const reward = Math.abs(takeProfit - entry);
-  const riskReward = risk > 0 ? reward / risk : 0;
-
-  if (riskReward < 1.25) {
-    return {
-      symbol,
-      timeframe,
-      signal: "NO SIGNAL",
-      price,
-      trend,
-      pullback,
-      pullbackDirection,
-      confirmation:
-        confirmation + " Risk/reward below 1.25.",
-      rsi: currentRsi,
-      atr: currentAtr,
-      entry: null,
-      stopLoss: null,
-      takeProfit: null,
-      riskReward: Number(riskReward.toFixed(2)),
-      structure
-    };
   }
 
   return {
@@ -548,8 +508,6 @@ function calculateSignal(candles, symbol, timeframe) {
     atr: currentAtr,
     entry,
     stopLoss,
-    takeProfit,
-    riskReward: Number(riskReward.toFixed(2)),
     structure
   };
 }
@@ -594,23 +552,17 @@ async function runBacktest(candles, tf, maxBars = 300) {
 
     const entry = result.entry;
     const sl = result.stopLoss;
-    const tp = result.takeProfit;
 
     if (
       !Number.isFinite(entry) ||
-      !Number.isFinite(sl) ||
-      !Number.isFinite(tp)
+      !Number.isFinite(sl)
     ) continue;
-
-    const risk = Math.abs(entry - sl);
-    if (!risk) continue;
 
     setupLocked = true;
     inTrade = true;
 
     let outcome = "OPEN";
     let exitPrice = null;
-    let rMultiple = null;
     let exitTime = null;
 
     for (let j = i + 1; j < data.length; j++) {
@@ -618,40 +570,19 @@ async function runBacktest(candles, tf, maxBars = 300) {
 
       if (result.signal === "BUY") {
         const hitSL = c.low <= sl;
-        const hitTP = c.high >= tp;
 
-        // Conservative assumption if both are touched in one candle.
         if (hitSL) {
           outcome = "LOSS";
           exitPrice = sl;
-          rMultiple = -1;
-          exitTime = c.time;
-          break;
-        }
-
-        if (hitTP) {
-          outcome = "WIN";
-          exitPrice = tp;
-          rMultiple = Math.abs(tp - entry) / risk;
           exitTime = c.time;
           break;
         }
       } else {
         const hitSL = c.high >= sl;
-        const hitTP = c.low <= tp;
 
         if (hitSL) {
           outcome = "LOSS";
           exitPrice = sl;
-          rMultiple = -1;
-          exitTime = c.time;
-          break;
-        }
-
-        if (hitTP) {
-          outcome = "WIN";
-          exitPrice = tp;
-          rMultiple = Math.abs(entry - tp) / risk;
           exitTime = c.time;
           break;
         }
@@ -667,9 +598,7 @@ async function runBacktest(candles, tf, maxBars = 300) {
       signal: result.signal,
       entry,
       stopLoss: sl,
-      takeProfit: tp,
       outcome,
-      rMultiple: Number(rMultiple.toFixed(2)),
       signalTime: data[i].time,
       exitTime
     });
@@ -677,34 +606,14 @@ async function runBacktest(candles, tf, maxBars = 300) {
     inTrade = false;
   }
 
-  const wins = trades.filter(t => t.outcome === "WIN").length;
   const losses = trades.filter(t => t.outcome === "LOSS").length;
-  const totalR = trades.reduce((sum, t) => sum + t.rMultiple, 0);
-  const winRate = trades.length
-    ? (wins / trades.length) * 100
-    : 0;
-
-  let equity = 0;
-  let peak = 0;
-  let maxDrawdown = 0;
-
-  for (const t of trades) {
-    equity += t.rMultiple;
-    peak = Math.max(peak, equity);
-    maxDrawdown = Math.max(maxDrawdown, peak - equity);
-  }
+  const openTrades = trades.filter(t => t.outcome === "OPEN").length;
 
   return {
     candlesTested: data.length,
     trades: trades.length,
-    wins,
     losses,
-    winRate: Number(winRate.toFixed(2)),
-    totalR: Number(totalR.toFixed(2)),
-    averageR: trades.length
-      ? Number((totalR / trades.length).toFixed(2))
-      : 0,
-    maxDrawdownR: Number(maxDrawdown.toFixed(2)),
+    openTrades,
     trades
   };
 }

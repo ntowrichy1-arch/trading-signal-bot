@@ -841,17 +841,39 @@ The bot will only issue a BUY or SELL when the strategy conditions are confirmed
     const symbol = normalizeSymbol(signalMatch[1]);
     const timeframe = signalMatch[2].toUpperCase();
 
-    await sendTelegram(
-      chatId,
-      `🔎 ANALYZING ${symbol}
+    try {
+      const candles = await getCandles(symbol, timeframe);
+      const result = calculateSignal(candles, symbol, timeframe);
 
-Timeframe: ${timeframe}
+      let reply = `📊 ${symbol} — ${timeframe}
 
-⏳ Signal engine is being prepared.
+Signal: ${result.signal}
+Price: ${result.price}
+Trend: ${result.trend}
+Pullback: ${result.pullback}
+Pullback Direction: ${result.pullbackDirection ?? "N/A"}
+Confirmation: ${result.confirmation}
+RSI: ${Number.isFinite(result.rsi) ? result.rsi.toFixed(2) : "N/A"}
+ATR: ${Number.isFinite(result.atr) ? result.atr : "N/A"}
+Structure: ${result.structure}`;
 
-No BUY/SELL signal will be issued until all strategy conditions are confirmed.`,
-      env
-    );
+      if (result.signal === "BUY" || result.signal === "SELL") {
+        reply += `
+
+Entry: ${result.entry}
+Stop Loss: ${result.stopLoss}`;
+      }
+
+      await sendTelegram(chatId, reply, env);
+    } catch (error) {
+      await sendTelegram(
+        chatId,
+        `❌ Analysis error:
+${error.message}`,
+        env
+      );
+    }
+
     return;
   }
 

@@ -802,6 +802,47 @@ export default {
   }
 };
 
+
+async function runAutomaticScan(env) {
+  const assets = ["BTCUSD", "ETHUSD", "EURUSD", "GBPUSD"];
+  const timeframe = "1H";
+
+  for (const symbol of assets) {
+    try {
+      const candles = await getCandles(symbol, timeframe);
+      const result = calculateSignal(candles, symbol, timeframe);
+
+      if (!result || !["BUY", "SELL"].includes(result.signal)) {
+        continue;
+      }
+
+      const text =
+        `🚨 TRADING SIGNAL\n\n` +
+        `Asset: ${symbol}\n` +
+        `Timeframe: ${timeframe}\n` +
+        `Signal: ${result.signal}\n` +
+        `Price: ${result.price}\n` +
+        `Entry: ${result.entry}\n` +
+        `Stop Loss: ${result.stopLoss}\n` +
+        `Trend: ${result.trend}\n` +
+        `Pullback: ${result.pullback}\n` +
+        `Confirmation: ${result.confirmation}\n` +
+        `RSI: ${Number.isFinite(result.rsi) ? result.rsi.toFixed(2) : "N/A"}\n` +
+        `Structure: ${result.structure}`;
+
+      const chatId = env.TELEGRAM_CHAT_ID;
+
+      if (!chatId) {
+        throw new Error("TELEGRAM_CHAT_ID is not configured.");
+      }
+
+      await sendTelegram(chatId, text, env);
+    } catch (error) {
+      console.error(`Automatic scan failed for ${symbol}: ${error.message}`);
+    }
+  }
+}
+
 async function handleTelegram(update, env) {
   const msg = update.message;
 

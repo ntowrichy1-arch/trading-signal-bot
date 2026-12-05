@@ -225,12 +225,22 @@ async function getCandles(symbol, timeframe) {
 function toYahooSymbol(symbol) {
   const s = normalizeSymbol(symbol);
 
-  if (/^[A-Z]{6}$/.test(s)) {
-    return `${s}=X`;
-  }
+  const cryptoBases = new Set([
+    "BTC", "ETH", "SOL", "XRP", "DOGE",
+    "ADA", "BNB", "LTC", "BCH", "AVAX",
+    "LINK", "DOT", "TRX", "MATIC", "SHIB"
+  ]);
 
   if (/^[A-Z]{3,5}USD$/.test(s)) {
-    return `${s.replace("USD", "")}-USD`;
+    const base = s.replace("USD", "");
+
+    if (cryptoBases.has(base)) {
+      return `${base}-USD`;
+    }
+  }
+
+  if (/^[A-Z]{6}$/.test(s)) {
+    return `${s}=X`;
   }
 
   return s;

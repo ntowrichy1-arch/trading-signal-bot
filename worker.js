@@ -566,7 +566,7 @@ async function runBacktest(candles, tf, maxBars = 300) {
     };
   }
 
-  let lastSignal = null;
+  let setupLocked = false;
   let inTrade = false;
   let trade = null;
 
@@ -576,12 +576,21 @@ async function runBacktest(candles, tf, maxBars = 300) {
     const history = data.slice(0, i + 1);
     const result = calculateSignal(history, "BACKTEST", tf);
 
-    if (!result || !["BUY", "SELL"].includes(result.signal)) {
+    if (!result) {
       continue;
     }
 
-    // Prevent repeated signals from the same continuous setup.
-    if (lastSignal === result.signal) continue;
+    // A completed pullback unlocks the system for a future setup.
+    if (setupLocked && result.pullback === "NONE") {
+      setupLocked = false;
+    }
+
+    if (!["BUY", "SELL"].includes(result.signal)) {
+      continue;
+    }
+
+    // Wait for a fresh pullback before allowing another signal.
+    if (setupLocked) continue;
 
     const entry = result.entry;
     const sl = result.stopLoss;
@@ -596,7 +605,7 @@ async function runBacktest(candles, tf, maxBars = 300) {
     const risk = Math.abs(entry - sl);
     if (!risk) continue;
 
-    lastSignal = result.signal;
+    setupLocked = true;
     inTrade = true;
 
     let outcome = "OPEN";

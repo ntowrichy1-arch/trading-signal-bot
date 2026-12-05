@@ -536,6 +536,12 @@ Signal BTCUSD 4H`,
   );
 }
 
+function normalizeSymbol(symbol) {
+  return String(symbol || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
 function toYahooSymbol(symbol) {
   const s = symbol
     .toUpperCase()

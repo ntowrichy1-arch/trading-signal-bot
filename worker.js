@@ -497,6 +497,36 @@ Signal BTCUSD 4H`,
   );
 }
 
+function toYahooSymbol(symbol) {
+  const s = symbol
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+
+  const cryptoBases = [
+    "BTC", "ETH", "SOL", "XRP", "DOGE",
+    "ADA", "BNB", "LTC", "BCH", "AVAX",
+    "LINK", "DOT", "TRX", "MATIC", "SHIB"
+  ];
+
+  if (s.endsWith("USD")) {
+    const base = s.slice(0, -3);
+
+    if (cryptoBases.includes(base)) {
+      return `${base}-USD`;
+    }
+
+    if (base.length === 3) {
+      return `${s}=X`;
+    }
+  }
+
+  if (s.length === 6) {
+    return `${s}=X`;
+  }
+
+  return s;
+}
+
 async function getCandles(symbol, timeframe) {
   const config = TIMEFRAMES[timeframe];
 

@@ -166,6 +166,8 @@ async function runBacktest(candles, tf, maxBars = 300) {
 
 export default {
   async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+
 
     if (url.pathname === "/backtest") {
       try {
@@ -219,8 +221,7 @@ export default {
     }
 
 
-    const url = new URL(request.url);
-
+    
     if (url.pathname === "/") {
       return new Response("Trading Signal Bot is running.");
     }

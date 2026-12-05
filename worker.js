@@ -230,25 +230,18 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-
-    
     if (url.pathname === "/diagnose") {
       try {
         const symbol = url.searchParams.get("symbol");
         const tf = url.searchParams.get("tf") || "1H";
         const bars = Math.min(
-          Math.max(
-            Number(url.searchParams.get("bars") || 300),
-            230
-          ),
+          Math.max(Number(url.searchParams.get("bars") || 300), 230),
           500
         );
 
         if (!symbol) {
           return new Response(
-            JSON.stringify({
-              error: "Missing symbol"
-            }),
+            JSON.stringify({ error: "Missing symbol" }),
             {
               status: 400,
               headers: { "Content-Type": "application/json" }
@@ -271,9 +264,7 @@ export default {
         );
       } catch (err) {
         return new Response(
-          JSON.stringify({
-            error: err.message
-          }),
+          JSON.stringify({ error: err.message }),
           {
             status: 500,
             headers: { "Content-Type": "application/json" }
@@ -282,22 +273,24 @@ export default {
       }
     }
 
-if (url.pathname === "/backtest") {
+    if (url.pathname === "/backtest") {
       try {
         const symbol = url.searchParams.get("symbol");
-        const tf = url.searchParams.get("tf") || "1H";
+
+        const tf = (
+          url.searchParams.get("tf") || "1H"
+        ).toUpperCase();
+
         const bars = Math.min(
-          Math.max(
-            Number(url.searchParams.get("bars") || 300),
-            230
-          ),
+          Math.max(Number(url.searchParams.get("bars") || 300), 230),
           500
         );
 
         if (!symbol) {
           return new Response(
             JSON.stringify({
-              error: "Missing symbol. Example: /backtest?symbol=BTCUSD&tf=1H"
+              error:
+                "Missing symbol. Example: /backtest?symbol=BTCUSD&tf=1H"
             }),
             {
               status: 400,
@@ -307,7 +300,6 @@ if (url.pathname === "/backtest") {
         }
 
         const candles = await getCandles(symbol, tf);
-
         const result = await runBacktest(candles, tf, bars);
 
         return new Response(
@@ -322,9 +314,7 @@ if (url.pathname === "/backtest") {
         );
       } catch (err) {
         return new Response(
-          JSON.stringify({
-            error: err.message
-          }),
+          JSON.stringify({ error: err.message }),
           {
             status: 500,
             headers: { "Content-Type": "application/json" }
@@ -333,8 +323,6 @@ if (url.pathname === "/backtest") {
       }
     }
 
-
-    
     if (url.pathname === "/") {
       return new Response("Trading Signal Bot is running.");
     }
@@ -352,16 +340,24 @@ if (url.pathname === "/backtest") {
       try {
         const candles = await getCandles(symbol, tf);
 
-        return Response.json({
-          symbol,
-          timeframe: tf,
-          candles: candles.length,
-          latest: candles[candles.length - 1]
-        });
+        return new Response(
+          JSON.stringify({
+            symbol,
+            timeframe: tf,
+            candles: candles.length,
+            latest: candles[candles.length - 1]
+          }),
+          {
+            headers: { "Content-Type": "application/json" }
+          }
+        );
       } catch (error) {
-        return Response.json(
-          { error: error.message },
-          { status: 500 }
+        return new Response(
+          JSON.stringify({ error: error.message }),
+          {
+            status: 500,
+            headers: { "Content-Type": "application/json" }
+          }
         );
       }
     }
@@ -392,7 +388,6 @@ if (url.pathname === "/backtest") {
             }
           }
         );
-
       } catch (error) {
         return new Response(
           JSON.stringify({
@@ -410,6 +405,6 @@ if (url.pathname === "/backtest") {
       }
     }
 
-
+    return new Response("Not Found", { status: 404 });
   }
 };

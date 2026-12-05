@@ -17,6 +17,68 @@ const CRYPTO = new Set([
 ]);
 
 
+
+async function diagnoseBacktest(candles, tf, maxBars = 300) {
+  const data = candles.slice(-maxBars);
+
+  const stats = {
+    candlesTested: data.length,
+    trendBullish: 0,
+    trendBearish: 0,
+    pullbackActive: 0,
+    confirmations: 0,
+    buySignals: 0,
+    sellSignals: 0,
+    rrRejected: 0,
+    noSignal: 0
+  };
+
+  if (data.length < 230) {
+    return {
+      error: "Not enough historical candles",
+      candles: data.length,
+      required: 230
+    };
+  }
+
+  for (let i = 220; i < data.length; i++) {
+    const history = data.slice(0, i + 1);
+    const r = calculateSignal(history, tf);
+
+    if (!r) continue;
+
+    if (r.trend === "BULLISH") stats.trendBullish++;
+    if (r.trend === "BEARISH") stats.trendBearish++;
+
+    if (r.pullback === "ACTIVE") {
+      stats.pullbackActive++;
+    }
+
+    if (
+      r.confirmation &&
+      !r.confirmation.toLowerCase().includes("not confirmed")
+    ) {
+      stats.confirmations++;
+    }
+
+    if (r.signal === "BUY") stats.buySignals++;
+    else if (r.signal === "SELL") stats.sellSignals++;
+    else stats.noSignal++;
+
+    if (
+      r.entry &&
+      r.stopLoss &&
+      r.takeProfit &&
+      r.riskReward !== null &&
+      r.riskReward < 1.5
+    ) {
+      stats.rrRejected++;
+    }
+  }
+
+  return stats;
+}
+
 async function runBacktest(candles, tf, maxBars = 300) {
   const data = candles.slice(-maxBars);
   const trades = [];
@@ -169,7 +231,58 @@ export default {
     const url = new URL(request.url);
 
 
-    if (url.pathname === "/backtest") {
+    
+    if (url.pathname === "/diagnose") {
+      try {
+        const symbol = url.searchParams.get("symbol");
+        const tf = url.searchParams.get("tf") || "1H";
+        const bars = Math.min(
+          Math.max(
+            Number(url.searchParams.get("bars") || 300),
+            230
+          ),
+          500
+        );
+
+        if (!symbol) {
+          return new Response(
+            JSON.stringify({
+              error: "Missing symbol"
+            }),
+            {
+              status: 400,
+              headers: { "Content-Type": "application/json" }
+            }
+          );
+        }
+
+        const candles = await getCandles(symbol, tf);
+        const result = await diagnoseBacktest(candles, tf, bars);
+
+        return new Response(
+          JSON.stringify({
+            symbol: symbol.toUpperCase(),
+            timeframe: tf,
+            ...result
+          }),
+          {
+            headers: { "Content-Type": "application/json" }
+          }
+        );
+      } catch (err) {
+        return new Response(
+          JSON.stringify({
+            error: err.message
+          }),
+          {
+            status: 500,
+            headers: { "Content-Type": "application/json" }
+          }
+        );
+      }
+    }
+
+if (url.pathname === "/backtest") {
       try {
         const symbol = url.searchParams.get("symbol");
         const tf = url.searchParams.get("tf") || "1H";

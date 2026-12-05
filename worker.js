@@ -367,22 +367,41 @@ if (url.pathname === "/backtest") {
     }
 
     if (url.pathname === "/signal") {
-      const symbol = normalizeSymbol(
-        url.searchParams.get("symbol") || "BTCUSD"
-      );
-
-      const tf = (
-        url.searchParams.get("tf") || "1H"
-      ).toUpperCase();
-
       try {
+        const symbol = normalizeSymbol(
+          url.searchParams.get("symbol") || "BTCUSD"
+        );
+
+        const tf = (
+          url.searchParams.get("tf") || "1H"
+        ).toUpperCase();
+
         const candles = await getCandles(symbol, tf);
-        const result = calculateSignal(candles, symbol, tf);
+
+        if (!candles || candles.length < 220) {
+          return new Response(
+            JSON.stringify({
+              stage: "candles",
+              symbol,
+              timeframe: tf,
+              candles: candles?.length || 0
+            }),
+            {
+              headers: {
+                "Content-Type": "application/json"
+              }
+            }
+          );
+        }
 
         return new Response(
           JSON.stringify({
-            ok: true,
-            result
+            stage: "ready",
+            symbol,
+            timeframe: tf,
+            candles: candles.length,
+            first: candles[0],
+            last: candles[candles.length - 1]
           }),
           {
             headers: {
@@ -390,12 +409,12 @@ if (url.pathname === "/backtest") {
             }
           }
         );
+
       } catch (error) {
         return new Response(
           JSON.stringify({
-            ok: false,
-            name: error?.name || "Error",
-            message: error?.message || String(error),
+            stage: "getCandles",
+            error: error?.message || String(error),
             stack: error?.stack || null
           }),
           {

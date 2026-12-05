@@ -380,7 +380,10 @@ if (url.pathname === "/backtest") {
         const result = calculateSignal(candles, symbol, tf);
 
         return new Response(
-          JSON.stringify(result),
+          JSON.stringify({
+            ok: true,
+            result
+          }),
           {
             headers: {
               "Content-Type": "application/json"
@@ -390,7 +393,10 @@ if (url.pathname === "/backtest") {
       } catch (error) {
         return new Response(
           JSON.stringify({
-            error: error.message
+            ok: false,
+            name: error?.name || "Error",
+            message: error?.message || String(error),
+            stack: error?.stack || null
           }),
           {
             status: 500,

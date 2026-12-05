@@ -580,7 +580,6 @@ async function runBacktest(candles, tf, maxBars = 300) {
     const result = calculateSignal(history, "BACKTEST", tf);
 
     if (!result || !["BUY", "SELL"].includes(result.signal)) {
-      lastSignal = null;
       continue;
     }
 

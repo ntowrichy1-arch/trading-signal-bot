@@ -783,6 +783,51 @@ function detectStructure(candles) {
   return "NEUTRAL";
 }
 
+
+function findSupport(candles, price) {
+  const levels = [];
+
+  for (let i = 2; i < candles.length - 2; i++) {
+    const c = candles[i];
+
+    if (
+      c.low < candles[i - 1].low &&
+      c.low < candles[i - 2].low &&
+      c.low < candles[i + 1].low &&
+      c.low < candles[i + 2].low &&
+      c.low < price
+    ) {
+      levels.push(c.low);
+    }
+  }
+
+  if (!levels.length) return null;
+
+  return Math.max(...levels);
+}
+
+function findResistance(candles, price) {
+  const levels = [];
+
+  for (let i = 2; i < candles.length - 2; i++) {
+    const c = candles[i];
+
+    if (
+      c.high > candles[i - 1].high &&
+      c.high > candles[i - 2].high &&
+      c.high > candles[i + 1].high &&
+      c.high > candles[i + 2].high &&
+      c.high > price
+    ) {
+      levels.push(c.high);
+    }
+  }
+
+  if (!levels.length) return null;
+
+  return Math.min(...levels);
+}
+
 function calculateSignal(candles, symbol, timeframe) {
   if (!candles || candles.length < 220) {
     return {

@@ -66,11 +66,8 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
     else stats.noSignal++;
 
     if (
-      r.entry &&
-      r.stopLoss &&
-      r.takeProfit &&
-      r.riskReward !== null &&
-      r.riskReward < 1.5
+      r.confirmation &&
+      r.confirmation.includes("Risk/reward below 1.5.")
     ) {
       stats.rrRejected++;
     }

@@ -517,7 +517,7 @@ function calculateSignal(candles, symbol, timeframe) {
   const reward = Math.abs(takeProfit - entry);
   const riskReward = risk > 0 ? reward / risk : 0;
 
-  if (riskReward < 1.5) {
+  if (riskReward < 1.25) {
     return {
       symbol,
       timeframe,
@@ -527,7 +527,7 @@ function calculateSignal(candles, symbol, timeframe) {
       pullback,
       pullbackDirection,
       confirmation:
-        confirmation + " Risk/reward below 1.5.",
+        confirmation + " Risk/reward below 1.25.",
       rsi: currentRsi,
       atr: currentAtr,
       entry: null,

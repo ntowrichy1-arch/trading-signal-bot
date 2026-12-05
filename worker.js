@@ -1,3 +1,4 @@
+const TELEGRAM_API = "https://api.telegram.org";
 const YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart";
 
 const TIMEFRAMES = {

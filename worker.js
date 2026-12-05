@@ -751,6 +751,38 @@ function atr(candles, period = 14) {
   return result;
 }
 
+
+function detectStructure(candles) {
+  if (!candles || candles.length < 40) {
+    return "NEUTRAL";
+  }
+
+  const recent = candles.slice(-20);
+  const previous = candles.slice(-40, -20);
+
+  const recentHigh = Math.max(...recent.map(c => c.high));
+  const recentLow = Math.min(...recent.map(c => c.low));
+
+  const previousHigh = Math.max(...previous.map(c => c.high));
+  const previousLow = Math.min(...previous.map(c => c.low));
+
+  if (
+    recentHigh > previousHigh &&
+    recentLow > previousLow
+  ) {
+    return "BULLISH";
+  }
+
+  if (
+    recentHigh < previousHigh &&
+    recentLow < previousLow
+  ) {
+    return "BEARISH";
+  }
+
+  return "NEUTRAL";
+}
+
 function calculateSignal(candles, symbol, timeframe) {
   if (!candles || candles.length < 220) {
     return {

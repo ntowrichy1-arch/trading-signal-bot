@@ -54,10 +54,7 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
       stats.pullbackActive++;
     }
 
-    if (
-      r.confirmation &&
-      !r.confirmation.toLowerCase().includes("not confirmed")
-    ) {
+    if (r.signal === "BUY" || r.signal === "SELL") {
       stats.confirmations++;
     }
 
@@ -67,7 +64,7 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
 
     if (
       r.confirmation &&
-      r.confirmation.includes("Risk/reward below 1.5.")
+      r.confirmation.includes("Risk/reward below 1.25.")
     ) {
       stats.rrRejected++;
     }

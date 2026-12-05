@@ -379,11 +379,25 @@ if (url.pathname === "/backtest") {
         const candles = await getCandles(symbol, tf);
         const result = calculateSignal(candles, symbol, tf);
 
-        return Response.json(result);
+        return new Response(
+          JSON.stringify(result),
+          {
+            headers: {
+              "Content-Type": "application/json"
+            }
+          }
+        );
       } catch (error) {
-        return Response.json(
-          { error: error.message },
-          { status: 500 }
+        return new Response(
+          JSON.stringify({
+            error: error.message
+          }),
+          {
+            status: 500,
+            headers: {
+              "Content-Type": "application/json"
+            }
+          }
         );
       }
     }

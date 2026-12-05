@@ -1,14 +1,14 @@
-const TELEGRAM_API = "https://api.telegram.org";
+const YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart";
 
-const TIMEFRAMES = [
-  "5M",
-  "15M",
-  "30M",
-  "1H",
-  "2H",
-  "4H",
-  "1D"
-];
+const TIMEFRAMES = {
+  "5M":  { interval: "5m",  range: "5d" },
+  "15M": { interval: "15m", range: "10d" },
+  "30M": { interval: "30m", range: "10d" },
+  "1H":  { interval: "1h",  range: "1mo" },
+  "2H":  { interval: "1h",  range: "1mo" },
+  "4H":  { interval: "1h",  range: "3mo" },
+  "1D":  { interval: "1d",  range: "1y" }
+};
 
 export default {
   async fetch(request, env, ctx) {
@@ -22,6 +22,27 @@ export default {
       const update = await request.json();
       ctx.waitUntil(handleTelegram(update, env));
       return new Response("OK");
+    }
+
+    if (url.pathname === "/test-data") {
+      const symbol = url.searchParams.get("symbol") || "GBPUSD";
+      const tf = url.searchParams.get("tf") || "1H";
+
+      try {
+        const candles = await getCandles(symbol, tf);
+
+        return Response.json({
+          symbol,
+          timeframe: tf,
+          candles: candles.length,
+          latest: candles[candles.length - 1]
+        });
+      } catch (error) {
+        return Response.json(
+          { error: error.message },
+          { status: 500 }
+        );
+      }
     }
 
     return new Response("Not found", { status: 404 });
@@ -45,23 +66,23 @@ async function handleTelegram(update, env) {
       chatId,
       `🤖 TRADING SIGNAL BOT
 
-Two modes:
+AUTOMATIC:
+Send an asset only:
 
-1️⃣ Automatic monitoring
-Send:
 GBPUSD
 BTCUSD
 AAPL
 
-2️⃣ On-demand signal
+The bot monitors it automatically.
+
+ON-DEMAND:
 Signal GBPUSD 5M
-Signal EURUSD 1H
-Signal BTCUSD 4H
+Signal EURUSD 15M
+Signal BTCUSD 1H
+Signal AAPL 4H
 
 Timeframes:
-5M • 15M • 30M • 1H • 2H • 4H • 1D
-
-The bot will only issue a BUY or SELL when the strategy conditions are confirmed.`,
+5M • 15M • 30M • 1H • 2H • 4H • 1D`,
       env
     );
     return;
@@ -75,17 +96,33 @@ The bot will only issue a BUY or SELL when the strategy conditions are confirmed
     const symbol = normalizeSymbol(signalMatch[1]);
     const timeframe = signalMatch[2].toUpperCase();
 
-    await sendTelegram(
-      chatId,
-      `🔎 ANALYZING ${symbol}
+    try {
+      const candles = await getCandles(symbol, timeframe);
 
-Timeframe: ${timeframe}
+      await sendTelegram(
+        chatId,
+        `📊 DATA RECEIVED
 
-⏳ Signal engine is being prepared.
+${symbol} — ${timeframe}
 
-No BUY/SELL signal will be issued until all strategy conditions are confirmed.`,
-      env
-    );
+Candles: ${candles.length}
+Latest price: ${candles[candles.length - 1].close}
+
+The strategy engine will use this data for the signal calculation.`,
+        env
+      );
+    } catch (error) {
+      await sendTelegram(
+        chatId,
+        `❌ DATA ERROR
+
+${symbol} ${timeframe}
+
+${error.message}`,
+        env
+      );
+    }
+
     return;
   }
 
@@ -94,18 +131,11 @@ No BUY/SELL signal will be issued until all strategy conditions are confirmed.`,
   if (isAssetSymbol(symbol)) {
     await sendTelegram(
       chatId,
-      `👁️ MONITORING STARTED
+      `👁️ MONITORING REQUESTED
 
 Asset: ${symbol}
 
-The bot will watch for:
-• Trend confirmation
-• Pullback
-• Pullback completion
-• Momentum confirmation
-• Entry trigger
-
-You will only receive a message when a valid BUY or SELL setup is triggered.`,
+The automatic strategy will monitor this asset and wait for a confirmed setup.`,
       env
     );
     return;
@@ -128,10 +158,82 @@ Signal BTCUSD 4H`,
   );
 }
 
-async function monitorSignals(env) {
-  // Automatic strategy engine will be added here.
-  // It will scan monitored assets and only alert
-  // when a complete setup is confirmed.
+async function getCandles(symbol, timeframe) {
+  const config = TIMEFRAMES[timeframe];
+
+  if (!config) {
+    throw new Error("Unsupported timeframe.");
+  }
+
+  const yahooSymbol = toYahooSymbol(symbol);
+
+  const url =
+    `${YAHOO}/${encodeURIComponent(yahooSymbol)}` +
+    `?interval=${config.interval}` +
+    `&range=${config.range}` +
+    `&includePrePost=false` +
+    `&events=div%2Csplits`;
+
+  const response = await fetch(url, {
+    headers: {
+      "User-Agent": "Mozilla/5.0"
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Yahoo Finance error: ${response.status}`
+    );
+  }
+
+  const data = await response.json();
+  const result = data.chart?.result?.[0];
+
+  if (!result?.timestamp?.length) {
+    throw new Error(
+      `No market data returned for ${symbol} ${timeframe}`
+    );
+  }
+
+  const quote = result.indicators.quote[0];
+
+  const candles = [];
+
+  for (let i = 0; i < result.timestamp.length; i++) {
+    if (
+      quote.open[i] == null ||
+      quote.high[i] == null ||
+      quote.low[i] == null ||
+      quote.close[i] == null
+    ) {
+      continue;
+    }
+
+    candles.push({
+      time: result.timestamp[i],
+      open: quote.open[i],
+      high: quote.high[i],
+      low: quote.low[i],
+      close: quote.close[i],
+      volume: quote.volume?.[i] ?? 0
+    });
+  }
+
+  return candles;
+}
+
+function toYahooSymbol(symbol) {
+  const s = normalizeSymbol(symbol);
+
+  if (/^[A-Z]{6}$/.test(s)) {
+    return `${s}=X`;
+  }
+
+  if (/^[A-Z]{3,5}USD$/.test(s)) {
+    return `${s.replace("USD", "")}-USD`;
+  }
+
+  return s;
 }
 
 function normalizeSymbol(symbol) {
@@ -145,9 +247,13 @@ function isAssetSymbol(symbol) {
   return /^[A-Z0-9._-]{3,15}$/.test(symbol);
 }
 
+async function monitorSignals(env) {
+  // Strategy scanner will be added after market-data testing.
+}
+
 async function sendTelegram(chatId, text, env) {
   const response = await fetch(
-    `${TELEGRAM_API}/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+    `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
     {
       method: "POST",
       headers: {

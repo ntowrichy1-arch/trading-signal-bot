@@ -620,6 +620,10 @@ async function runBacktest(candles, tf, maxBars = 300) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    await runAutomaticScan(env);
+  },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 

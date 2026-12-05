@@ -16,8 +16,209 @@ const CRYPTO = new Set([
   "LINK", "DOT", "TRX", "MATIC", "SHIB"
 ]);
 
+
+async function runBacktest(candles, tf, maxBars = 300) {
+  const data = candles.slice(-maxBars);
+  const trades = [];
+
+  if (data.length < 230) {
+    return {
+      error: "Not enough historical candles",
+      candles: data.length,
+      required: 230
+    };
+  }
+
+  let lastSignal = null;
+  let inTrade = false;
+  let trade = null;
+
+  for (let i = 220; i < data.length - 2; i++) {
+    if (inTrade) continue;
+
+    const history = data.slice(0, i + 1);
+    const result = calculateSignal(history, tf);
+
+    if (!result || !["BUY", "SELL"].includes(result.signal)) {
+      lastSignal = null;
+      continue;
+    }
+
+    // Prevent repeated signals from the same continuous setup.
+    if (lastSignal === result.signal) continue;
+
+    const entry = result.entry;
+    const sl = result.stopLoss;
+    const tp = result.takeProfit;
+
+    if (
+      !Number.isFinite(entry) ||
+      !Number.isFinite(sl) ||
+      !Number.isFinite(tp)
+    ) continue;
+
+    const risk = Math.abs(entry - sl);
+    if (!risk) continue;
+
+    lastSignal = result.signal;
+    inTrade = true;
+
+    let outcome = "OPEN";
+    let exitPrice = null;
+    let rMultiple = null;
+    let exitTime = null;
+
+    for (let j = i + 1; j < data.length; j++) {
+      const c = data[j];
+
+      if (result.signal === "BUY") {
+        const hitSL = c.low <= sl;
+        const hitTP = c.high >= tp;
+
+        // Conservative assumption if both are touched in one candle.
+        if (hitSL) {
+          outcome = "LOSS";
+          exitPrice = sl;
+          rMultiple = -1;
+          exitTime = c.time;
+          break;
+        }
+
+        if (hitTP) {
+          outcome = "WIN";
+          exitPrice = tp;
+          rMultiple = Math.abs(tp - entry) / risk;
+          exitTime = c.time;
+          break;
+        }
+      } else {
+        const hitSL = c.high >= sl;
+        const hitTP = c.low <= tp;
+
+        if (hitSL) {
+          outcome = "LOSS";
+          exitPrice = sl;
+          rMultiple = -1;
+          exitTime = c.time;
+          break;
+        }
+
+        if (hitTP) {
+          outcome = "WIN";
+          exitPrice = tp;
+          rMultiple = Math.abs(entry - tp) / risk;
+          exitTime = c.time;
+          break;
+        }
+      }
+    }
+
+    if (outcome === "OPEN") {
+      inTrade = false;
+      continue;
+    }
+
+    trades.push({
+      signal: result.signal,
+      entry,
+      stopLoss: sl,
+      takeProfit: tp,
+      outcome,
+      rMultiple: Number(rMultiple.toFixed(2)),
+      signalTime: data[i].time,
+      exitTime
+    });
+
+    inTrade = false;
+  }
+
+  const wins = trades.filter(t => t.outcome === "WIN").length;
+  const losses = trades.filter(t => t.outcome === "LOSS").length;
+  const totalR = trades.reduce((sum, t) => sum + t.rMultiple, 0);
+  const winRate = trades.length
+    ? (wins / trades.length) * 100
+    : 0;
+
+  let equity = 0;
+  let peak = 0;
+  let maxDrawdown = 0;
+
+  for (const t of trades) {
+    equity += t.rMultiple;
+    peak = Math.max(peak, equity);
+    maxDrawdown = Math.max(maxDrawdown, peak - equity);
+  }
+
+  return {
+    candlesTested: data.length,
+    trades: trades.length,
+    wins,
+    losses,
+    winRate: Number(winRate.toFixed(2)),
+    totalR: Number(totalR.toFixed(2)),
+    averageR: trades.length
+      ? Number((totalR / trades.length).toFixed(2))
+      : 0,
+    maxDrawdownR: Number(maxDrawdown.toFixed(2)),
+    trades
+  };
+}
+
 export default {
   async fetch(request, env, ctx) {
+
+    if (url.pathname === "/backtest") {
+      try {
+        const symbol = url.searchParams.get("symbol");
+        const tf = url.searchParams.get("tf") || "1H";
+        const bars = Math.min(
+          Math.max(
+            Number(url.searchParams.get("bars") || 300),
+            230
+          ),
+          500
+        );
+
+        if (!symbol) {
+          return new Response(
+            JSON.stringify({
+              error: "Missing symbol. Example: /backtest?symbol=BTCUSD&tf=1H"
+            }),
+            {
+              status: 400,
+              headers: { "Content-Type": "application/json" }
+            }
+          );
+        }
+
+        const candles = await getCandles(symbol, tf);
+
+        const result = await runBacktest(candles, tf, bars);
+
+        return new Response(
+          JSON.stringify({
+            symbol: symbol.toUpperCase(),
+            timeframe: tf,
+            ...result
+          }),
+          {
+            headers: { "Content-Type": "application/json" }
+          }
+        );
+      } catch (err) {
+        return new Response(
+          JSON.stringify({
+            error: err.message
+          }),
+          {
+            status: 500,
+            headers: { "Content-Type": "application/json" }
+          }
+        );
+      }
+    }
+
+
     const url = new URL(request.url);
 
     if (url.pathname === "/") {

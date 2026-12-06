@@ -532,6 +532,7 @@ function calculateSignal(candles, symbol, timeframe) {
   const aoValues = awesomeOscillator(candles);
   const currentAo = aoValues[aoValues.length - 1];
   const previousAo = aoValues[aoValues.length - 2];
+  const beforePreviousAo = aoValues[aoValues.length - 3];
 
   let signal = "NO SIGNAL";
   let confirmation = "Pullback has not confirmed its end.";
@@ -545,6 +546,8 @@ function calculateSignal(candles, symbol, timeframe) {
       bodyRatio >= 0.45 &&
       Number.isFinite(currentAo) &&
       Number.isFinite(previousAo) &&
+      Number.isFinite(beforePreviousAo) &&
+      previousAo <= beforePreviousAo &&
       currentAo > previousAo;
 
     if (breakout && momentum) {
@@ -563,6 +566,8 @@ function calculateSignal(candles, symbol, timeframe) {
       bodyRatio >= 0.45 &&
       Number.isFinite(currentAo) &&
       Number.isFinite(previousAo) &&
+      Number.isFinite(beforePreviousAo) &&
+      previousAo >= beforePreviousAo &&
       currentAo < previousAo;
 
     if (breakout && momentum) {

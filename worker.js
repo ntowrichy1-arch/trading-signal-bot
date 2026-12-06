@@ -731,11 +731,7 @@ function calculateSignal(candles, symbol, timeframe) {
 
     const momentum =
       current.close > current.open &&
-      bodyRatio >= 0.45 &&
-      Number.isFinite(currentAo) &&
-      Number.isFinite(previousAo) &&
-      Number.isFinite(beforePreviousAo) &&
-      currentAo > previousAo;
+      bodyRatio >= 0.45;
 
     if (breakout && momentum) {
       signal = "BUY";
@@ -749,11 +745,7 @@ function calculateSignal(candles, symbol, timeframe) {
 
     const momentum =
       current.close < current.open &&
-      bodyRatio >= 0.45 &&
-      Number.isFinite(currentAo) &&
-      Number.isFinite(previousAo) &&
-      Number.isFinite(beforePreviousAo) &&
-      currentAo < previousAo;
+      bodyRatio >= 0.45;
 
     if (breakout && momentum) {
       signal = "SELL";

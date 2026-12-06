@@ -505,8 +505,9 @@ function calculateSignal(candles, symbol, timeframe) {
       c.close <= fib.level618)
   );
 
-  const pullbackLow = Math.min(...recent.map(c => c.low));
-  const pullbackHigh = Math.max(...recent.map(c => c.high));
+  const pullbackCandles = recent.slice(0, -1);
+  const pullbackLow = Math.min(...pullbackCandles.map(c => c.low));
+  const pullbackHigh = Math.max(...pullbackCandles.map(c => c.high));
 
   let pullback = "NONE";
   let pullbackDirection = null;

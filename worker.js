@@ -1060,10 +1060,7 @@ export default {
       try {
         const symbol = url.searchParams.get("symbol");
         const tf = url.searchParams.get("tf") || "1H";
-        const bars = Math.min(
-          Math.max(Number(url.searchParams.get("bars") || 300), 230),
-          500
-        );
+        const bars = Math.max(Number(url.searchParams.get("bars") || 300), 230);
 
         if (!symbol) {
           return new Response(
@@ -1107,10 +1104,7 @@ export default {
           url.searchParams.get("tf") || "1H"
         ).toUpperCase();
 
-        const bars = Math.min(
-          Math.max(Number(url.searchParams.get("bars") || 300), 230),
-          500
-        );
+        const bars = Math.max(Number(url.searchParams.get("bars") || 300), 230);
 
         if (!symbol) {
           return new Response(

@@ -32,7 +32,10 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
     sellSignals: 0,
     rrRejected: 0,
     noSignal: 0,
-    confirmationDetails: []
+    confirmationDetails: [],
+    breakoutPassed: 0,
+    candleStrengthPassed: 0,
+    aoMomentumPassed: 0
   };
 
   if (data.length < 230) {
@@ -58,6 +61,106 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
 
     if (r.signal === "BUY" || r.signal === "SELL") {
       stats.confirmations++;
+    }
+
+    if (
+      r.trend === "BULLISH" &&
+      r.pullback === "ACTIVE"
+    ) {
+      const current = history[history.length - 1];
+      const previousCandles = history.slice(-8, -1);
+
+      const pullbackHigh = Math.max(
+        ...previousCandles.map(c => c.high)
+      );
+
+      const breakout = current.close > pullbackHigh;
+
+      const body = Math.abs(
+        current.close - current.open
+      );
+
+      const range = Math.max(
+        current.high - current.low,
+        0.00000001
+      );
+
+      const bodyRatio = body / range;
+
+      if (breakout) stats.breakoutPassed++;
+      if (breakout && bodyRatio >= 0.45) {
+        stats.candleStrengthPassed++;
+      }
+
+      const aoValues = awesomeOscillator(history);
+      const currentAo = aoValues[aoValues.length - 1];
+      const previousAo = aoValues[aoValues.length - 2];
+      const beforePreviousAo = aoValues[aoValues.length - 3];
+
+      const aoMomentum =
+        Number.isFinite(currentAo) &&
+        Number.isFinite(previousAo) &&
+        Number.isFinite(beforePreviousAo) &&
+        previousAo <= beforePreviousAo &&
+        currentAo > previousAo;
+
+      if (
+        breakout &&
+        bodyRatio >= 0.45 &&
+        aoMomentum
+      ) {
+        stats.aoMomentumPassed++;
+      }
+    }
+
+    if (
+      r.trend === "BEARISH" &&
+      r.pullback === "ACTIVE"
+    ) {
+      const current = history[history.length - 1];
+      const previousCandles = history.slice(-8, -1);
+
+      const pullbackLow = Math.min(
+        ...previousCandles.map(c => c.low)
+      );
+
+      const breakout = current.close < pullbackLow;
+
+      const body = Math.abs(
+        current.close - current.open
+      );
+
+      const range = Math.max(
+        current.high - current.low,
+        0.00000001
+      );
+
+      const bodyRatio = body / range;
+
+      if (breakout) stats.breakoutPassed++;
+      if (breakout && bodyRatio >= 0.45) {
+        stats.candleStrengthPassed++;
+      }
+
+      const aoValues = awesomeOscillator(history);
+      const currentAo = aoValues[aoValues.length - 1];
+      const previousAo = aoValues[aoValues.length - 2];
+      const beforePreviousAo = aoValues[aoValues.length - 3];
+
+      const aoMomentum =
+        Number.isFinite(currentAo) &&
+        Number.isFinite(previousAo) &&
+        Number.isFinite(beforePreviousAo) &&
+        previousAo >= beforePreviousAo &&
+        currentAo < previousAo;
+
+      if (
+        breakout &&
+        bodyRatio >= 0.45 &&
+        aoMomentum
+      ) {
+        stats.aoMomentumPassed++;
+      }
     }
 
     if (r.signal === "BUY") stats.buySignals++;

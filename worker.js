@@ -807,6 +807,86 @@ export default {
 };
 
 
+async function getActiveWatches(env) {
+  const result = await env.DB
+    .prepare(
+      `SELECT id, chat_id, symbol, timeframe, mode
+       FROM watches
+       WHERE active = 1
+       ORDER BY id`
+    )
+    .all();
+
+  return result.results || [];
+}
+
+async function saveWatch(env, chatId, symbol, timeframe, mode) {
+  const existing = await env.DB
+    .prepare(
+      `SELECT id
+       FROM watches
+       WHERE chat_id = ? AND symbol = ? AND timeframe = ?
+       LIMIT 1`
+    )
+    .bind(String(chatId), symbol, timeframe)
+    .first();
+
+  if (existing?.id) {
+    await env.DB
+      .prepare(
+        `UPDATE watches
+         SET active = 1, mode = ?
+         WHERE id = ?`
+      )
+      .bind(mode, existing.id)
+      .run();
+
+    return;
+  }
+
+  await env.DB
+    .prepare(
+      `INSERT INTO watches
+       (chat_id, symbol, timeframe, mode, active, created_at)
+       VALUES (?, ?, ?, ?, 1, ?)`
+    )
+    .bind(
+      String(chatId),
+      symbol,
+      timeframe,
+      mode,
+      Math.floor(Date.now() / 1000)
+    )
+    .run();
+}
+
+async function stopWatch(env, chatId, symbol) {
+  const result = await env.DB
+    .prepare(
+      `UPDATE watches
+       SET active = 0
+       WHERE chat_id = ? AND symbol = ? AND active = 1`
+    )
+    .bind(String(chatId), symbol)
+    .run();
+
+  return result.meta?.changes || 0;
+}
+
+async function getWatchList(env, chatId) {
+  const result = await env.DB
+    .prepare(
+      `SELECT symbol, timeframe, mode
+       FROM watches
+       WHERE chat_id = ? AND active = 1
+       ORDER BY symbol, timeframe`
+    )
+    .bind(String(chatId))
+    .all();
+
+  return result.results || [];
+}
+
 async function runAutomaticScan(env) {
   const assets = ["BTCUSD", "ETHUSD", "EURUSD", "GBPUSD"];
   const timeframe = "1H";
@@ -875,6 +955,103 @@ Timeframes:
 5M • 15M • 30M • 1H • 2H • 4H • 1D
 
 The bot will only issue a BUY or SELL when the strategy conditions are confirmed.`, env);
+    return;
+  }
+
+  const watchMatch = text.match(
+    /^watch\s+([A-Za-z0-9._/-]+)(?:\s+(5M|15M|30M|1H|2H|4H|1D))?$/i
+  );
+
+  if (watchMatch) {
+    const symbol = normalizeSymbol(watchMatch[1]);
+    const timeframe = (watchMatch[2] || "1H").toUpperCase();
+
+    try {
+      await saveWatch(env, chatId, symbol, timeframe, "WATCH");
+
+      await sendTelegram(
+        chatId,
+        `👁️ WATCH STARTED
+
+Asset: ${symbol}
+Timeframe: ${timeframe}
+
+The bot will monitor for a confirmed BUY or SELL setup and alert you automatically.`,
+        env
+      );
+    } catch (error) {
+      await sendTelegram(
+        chatId,
+        `❌ Watch error:
+${error.message}`,
+        env
+      );
+    }
+
+    return;
+  }
+
+  const stopMatch = text.match(
+    /^stop\s+([A-Za-z0-9._/-]+)$/i
+  );
+
+  if (stopMatch) {
+    const symbol = normalizeSymbol(stopMatch[1]);
+
+    try {
+      const changes = await stopWatch(env, chatId, symbol);
+
+      await sendTelegram(
+        chatId,
+        changes
+          ? `🛑 WATCH STOPPED\n\nAsset: ${symbol}`
+          : `ℹ️ No active watch found for ${symbol}.`,
+        env
+      );
+    } catch (error) {
+      await sendTelegram(
+        chatId,
+        `❌ Stop error:
+${error.message}`,
+        env
+      );
+    }
+
+    return;
+  }
+
+  if (/^watchlist$/i.test(text)) {
+    try {
+      const watches = await getWatchList(env, chatId);
+
+      if (!watches.length) {
+        await sendTelegram(
+          chatId,
+          "📋 WATCHLIST\n\nNo active watches.",
+          env
+        );
+        return;
+      }
+
+      const lines = watches.map(
+        (watch, index) =>
+          `${index + 1}. ${watch.symbol} — ${watch.timeframe}`
+      );
+
+      await sendTelegram(
+        chatId,
+        `📋 WATCHLIST\n\n${lines.join("\n")}`,
+        env
+      );
+    } catch (error) {
+      await sendTelegram(
+        chatId,
+        `❌ Watchlist error:
+${error.message}`,
+        env
+      );
+    }
+
     return;
   }
 

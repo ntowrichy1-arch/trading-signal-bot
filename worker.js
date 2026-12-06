@@ -578,7 +578,9 @@ function findResistance(candles, price) {
 }
 
 function detectPullbackStructure(candles, trend, lookback = 8) {
-  if (!candles || candles.length < lookback + 3) {
+  const windowSize = Math.max(lookback, 24);
+
+  if (!candles || candles.length < windowSize + 5) {
     return {
       active: false,
       direction: null,
@@ -587,56 +589,96 @@ function detectPullbackStructure(candles, trend, lookback = 8) {
     };
   }
 
-  const recent = candles.slice(-(lookback + 1));
-  const previous = recent.slice(0, -1);
+  // Exclude the current candle so the breakout candle
+  // cannot redefine the pullback structure.
+  const history = candles.slice(-(windowSize + 1), -1);
 
-  if (trend === "BEARISH") {
-    let counterTrendCloses = 0;
+  const atrValues = atr(candles.slice(0, -1), 14);
+  const currentAtr = atrValues[atrValues.length - 1];
 
-    for (let i = 1; i < previous.length; i++) {
-      if (previous[i].close > previous[i - 1].close) {
-        counterTrendCloses++;
+  if (!Number.isFinite(currentAtr) || currentAtr <= 0) {
+    return {
+      active: false,
+      direction: null,
+      high: null,
+      low: null
+    };
+  }
+
+  const pivotStrength = 2;
+
+  function isPivotHigh(i) {
+    if (i < pivotStrength || i >= history.length - pivotStrength) {
+      return false;
+    }
+
+    for (let j = 1; j <= pivotStrength; j++) {
+      if (
+        history[i].high <= history[i - j].high ||
+        history[i].high <= history[i + j].high
+      ) {
+        return false;
       }
     }
 
-    const firstHalf = previous.slice(0, Math.floor(previous.length / 2));
-    const secondHalf = previous.slice(Math.floor(previous.length / 2));
+    return true;
+  }
 
-    const firstHalfHigh = Math.max(
-      ...firstHalf.map(c => c.high)
-    );
+  function isPivotLow(i) {
+    if (i < pivotStrength || i >= history.length - pivotStrength) {
+      return false;
+    }
 
-    const secondHalfHigh = Math.max(
-      ...secondHalf.map(c => c.high)
-    );
+    for (let j = 1; j <= pivotStrength; j++) {
+      if (
+        history[i].low >= history[i - j].low ||
+        history[i].low >= history[i + j].low
+      ) {
+        return false;
+      }
+    }
 
-    const firstHalfLow = Math.min(
-      ...firstHalf.map(c => c.low)
-    );
+    return true;
+  }
 
-    const secondHalfLow = Math.min(
-      ...secondHalf.map(c => c.low)
-    );
-
-    const pullbackHigh = Math.max(
-      ...previous.map(c => c.high)
-    );
-
-    const pullbackLow = Math.min(
-      ...previous.map(c => c.low)
-    );
-
-    const higherHigh =
-      secondHalfHigh > firstHalfHigh;
-
-    const higherLow =
-      secondHalfLow > firstHalfLow;
-
-    if (
-      counterTrendCloses >= 3 &&
-      higherHigh &&
-      higherLow
+  if (trend === "BEARISH") {
+    // Bearish pullback:
+    // swing high -> higher low -> bearish break.
+    for (
+      let lowIndex = history.length - pivotStrength - 1;
+      lowIndex >= pivotStrength;
+      lowIndex--
     ) {
+      if (!isPivotLow(lowIndex)) continue;
+
+      let highIndex = -1;
+
+      for (let i = lowIndex - 1; i >= pivotStrength; i--) {
+        if (isPivotHigh(i)) {
+          highIndex = i;
+          break;
+        }
+      }
+
+      if (highIndex === -1) continue;
+
+      const pullbackHigh = history[highIndex].high;
+      const pullbackLow = history[lowIndex].low;
+
+      if (pullbackHigh - pullbackLow < currentAtr * 0.5) {
+        continue;
+      }
+
+      const priorWindowStart = Math.max(0, highIndex - 5);
+
+      const priorLow = Math.min(
+        ...history
+          .slice(priorWindowStart, highIndex)
+          .map(c => c.low)
+      );
+
+      if (pullbackLow <= priorLow) continue;
+
       return {
         active: true,
         direction: "BEARISH",
@@ -647,52 +689,43 @@ function detectPullbackStructure(candles, trend, lookback = 8) {
   }
 
   if (trend === "BULLISH") {
-    let counterTrendCloses = 0;
-
-    for (let i = 1; i < previous.length; i++) {
-      if (previous[i].close < previous[i - 1].close) {
-        counterTrendCloses++;
-      }
-    }
-
-    const firstHalf = previous.slice(0, Math.floor(previous.length / 2));
-    const secondHalf = previous.slice(Math.floor(previous.length / 2));
-
-    const firstHalfHigh = Math.max(
-      ...firstHalf.map(c => c.high)
-    );
-
-    const secondHalfHigh = Math.max(
-      ...secondHalf.map(c => c.high)
-    );
-
-    const firstHalfLow = Math.min(
-      ...firstHalf.map(c => c.low)
-    );
-
-    const secondHalfLow = Math.min(
-      ...secondHalf.map(c => c.low)
-    );
-
-    const pullbackHigh = Math.max(
-      ...previous.map(c => c.high)
-    );
-
-    const pullbackLow = Math.min(
-      ...previous.map(c => c.low)
-    );
-
-    const lowerHigh =
-      secondHalfHigh < firstHalfHigh;
-
-    const lowerLow =
-      secondHalfLow < firstHalfLow;
-
-    if (
-      counterTrendCloses >= 3 &&
-      lowerHigh &&
-      lowerLow
+    // Bullish pullback:
+    // swing low -> lower high -> bullish break.
+    for (
+      let highIndex = history.length - pivotStrength - 1;
+      highIndex >= pivotStrength;
+      highIndex--
     ) {
+      if (!isPivotHigh(highIndex)) continue;
+
+      let lowIndex = -1;
+
+      for (let i = highIndex - 1; i >= pivotStrength; i--) {
+        if (isPivotLow(i)) {
+          lowIndex = i;
+          break;
+        }
+      }
+
+      if (lowIndex === -1) continue;
+
+      const pullbackHigh = history[highIndex].high;
+      const pullbackLow = history[lowIndex].low;
+
+      if (pullbackHigh - pullbackLow < currentAtr * 0.5) {
+        continue;
+      }
+
+      const priorWindowStart = Math.max(0, lowIndex - 5);
+
+      const priorHigh = Math.max(
+        ...history
+          .slice(priorWindowStart, lowIndex)
+          .map(c => c.high)
+      );
+
+      if (pullbackHigh >= priorHigh) continue;
+
       return {
         active: true,
         direction: "BULLISH",

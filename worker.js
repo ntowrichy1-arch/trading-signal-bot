@@ -578,17 +578,19 @@ function findResistance(candles, price) {
 }
 
 function detectPullbackStructure(candles, trend, lookback = 8) {
-  if (!candles || candles.length < lookback + 2) {
-    return null;
+  if (!candles || candles.length < lookback + 3) {
+    return {
+      active: false,
+      direction: null,
+      high: null,
+      low: null
+    };
   }
 
   const recent = candles.slice(-(lookback + 1));
   const previous = recent.slice(0, -1);
 
   if (trend === "BEARISH") {
-    const pullbackHigh = Math.max(...previous.map(c => c.high));
-    const pullbackLow = Math.min(...previous.map(c => c.low));
-
     let counterTrendCloses = 0;
 
     for (let i = 1; i < previous.length; i++) {
@@ -597,7 +599,44 @@ function detectPullbackStructure(candles, trend, lookback = 8) {
       }
     }
 
-    if (counterTrendCloses >= 2) {
+    const firstHalf = previous.slice(0, Math.floor(previous.length / 2));
+    const secondHalf = previous.slice(Math.floor(previous.length / 2));
+
+    const firstHalfHigh = Math.max(
+      ...firstHalf.map(c => c.high)
+    );
+
+    const secondHalfHigh = Math.max(
+      ...secondHalf.map(c => c.high)
+    );
+
+    const firstHalfLow = Math.min(
+      ...firstHalf.map(c => c.low)
+    );
+
+    const secondHalfLow = Math.min(
+      ...secondHalf.map(c => c.low)
+    );
+
+    const pullbackHigh = Math.max(
+      ...previous.map(c => c.high)
+    );
+
+    const pullbackLow = Math.min(
+      ...previous.map(c => c.low)
+    );
+
+    const higherHigh =
+      secondHalfHigh > firstHalfHigh;
+
+    const higherLow =
+      secondHalfLow > firstHalfLow;
+
+    if (
+      counterTrendCloses >= 3 &&
+      higherHigh &&
+      higherLow
+    ) {
       return {
         active: true,
         direction: "BEARISH",
@@ -608,9 +647,6 @@ function detectPullbackStructure(candles, trend, lookback = 8) {
   }
 
   if (trend === "BULLISH") {
-    const pullbackHigh = Math.max(...previous.map(c => c.high));
-    const pullbackLow = Math.min(...previous.map(c => c.low));
-
     let counterTrendCloses = 0;
 
     for (let i = 1; i < previous.length; i++) {
@@ -619,7 +655,44 @@ function detectPullbackStructure(candles, trend, lookback = 8) {
       }
     }
 
-    if (counterTrendCloses >= 2) {
+    const firstHalf = previous.slice(0, Math.floor(previous.length / 2));
+    const secondHalf = previous.slice(Math.floor(previous.length / 2));
+
+    const firstHalfHigh = Math.max(
+      ...firstHalf.map(c => c.high)
+    );
+
+    const secondHalfHigh = Math.max(
+      ...secondHalf.map(c => c.high)
+    );
+
+    const firstHalfLow = Math.min(
+      ...firstHalf.map(c => c.low)
+    );
+
+    const secondHalfLow = Math.min(
+      ...secondHalf.map(c => c.low)
+    );
+
+    const pullbackHigh = Math.max(
+      ...previous.map(c => c.high)
+    );
+
+    const pullbackLow = Math.min(
+      ...previous.map(c => c.low)
+    );
+
+    const lowerHigh =
+      secondHalfHigh < firstHalfHigh;
+
+    const lowerLow =
+      secondHalfLow < firstHalfLow;
+
+    if (
+      counterTrendCloses >= 3 &&
+      lowerHigh &&
+      lowerLow
+    ) {
       return {
         active: true,
         direction: "BULLISH",

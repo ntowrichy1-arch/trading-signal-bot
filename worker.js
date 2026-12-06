@@ -33,6 +33,7 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
     rrRejected: 0,
     noSignal: 0,
     confirmationDetails: [],
+    aoDetails: [],
     breakoutPassed: 0,
     candleStrengthPassed: 0,
     aoMomentumPassed: 0
@@ -104,12 +105,20 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
         previousAo <= beforePreviousAo &&
         currentAo > previousAo;
 
-      if (
-        breakout &&
-        bodyRatio >= 0.45 &&
-        aoMomentum
-      ) {
+      if (breakout && bodyRatio >= 0.45) {
         stats.aoMomentumPassed++;
+
+        if (!stats.aoDetails) {
+          stats.aoDetails = [];
+        }
+
+        stats.aoDetails.push({
+          candleTime: current.time,
+          currentAo,
+          previousAo,
+          beforePreviousAo,
+          aoMomentum
+        });
       }
     }
 

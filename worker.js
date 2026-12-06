@@ -885,22 +885,6 @@ function calculateSignal(candles, symbol, timeframe) {
 
   const entry = price;
 
-  let swingLow = Infinity;
-  let swingHigh = -Infinity;
-
-  for (const c of recent) {
-    swingLow = Math.min(swingLow, c.low);
-    swingHigh = Math.max(swingHigh, c.high);
-  }
-
-  let stopLoss;
-
-  if (signal === "BUY") {
-    stopLoss = swingLow - currentAtr * 0.25;
-  } else {
-    stopLoss = swingHigh + currentAtr * 0.25;
-  }
-
   return {
     symbol,
     timeframe,
@@ -913,7 +897,6 @@ function calculateSignal(candles, symbol, timeframe) {
     rsi: currentRsi,
     atr: currentAtr,
     entry,
-    stopLoss,
     structure
   };
 }
@@ -932,7 +915,7 @@ async function runBacktest(candles, tf, maxBars = 300) {
 
   let setupLocked = false;
 
-  for (let i = 220; i < data.length - 2; i++) {
+  for (let i = 220; i < data.length - 10; i++) {
     const history = data.slice(0, i + 1);
     const result = calculateSignal(history, "BACKTEST", tf);
 
@@ -949,101 +932,89 @@ async function runBacktest(candles, tf, maxBars = 300) {
     if (setupLocked) continue;
 
     const entry = result.entry;
-    const sl = result.stopLoss;
 
-    if (
-      !Number.isFinite(entry) ||
-      !Number.isFinite(sl)
-    ) {
+    if (!Number.isFinite(entry)) {
       continue;
     }
-
-    const risk = Math.abs(entry - sl);
-
-    if (!Number.isFinite(risk) || risk <= 0) {
-      continue;
-    }
-
-    const target =
-      result.signal === "BUY"
-        ? entry + risk
-        : entry - risk;
 
     setupLocked = true;
 
-    let outcome = "OPEN";
-    let exitPrice = null;
-    let exitTime = null;
+    const movement = {};
+
+    for (const barsAhead of [1, 3, 5, 10]) {
+      const candle = data[i + barsAhead];
+
+      if (!candle) continue;
+
+      const favorable =
+        result.signal === "BUY"
+          ? candle.close - entry
+          : entry - candle.close;
+
+      const adverse =
+        result.signal === "BUY"
+          ? entry - candle.close
+          : candle.close - entry;
+
+      movement[`bars${barsAhead}`] = {
+        price: candle.close,
+        favorableMove: favorable,
+        adverseMove: adverse,
+        favorablePercent: Number(
+          ((favorable / entry) * 100).toFixed(4)
+        ),
+        adversePercent: Number(
+          ((adverse / entry) * 100).toFixed(4)
+        )
+      };
+    }
+
+    let maxFavorable = 0;
+    let maxAdverse = 0;
 
     for (let j = i + 1; j < data.length; j++) {
       const c = data[j];
 
-      if (result.signal === "BUY") {
-        const hitSL = c.low <= sl;
-        const hitTarget = c.high >= target;
+      const favorable =
+        result.signal === "BUY"
+          ? c.high - entry
+          : entry - c.low;
 
-        if (hitSL) {
-          outcome = "LOSS";
-          exitPrice = sl;
-          exitTime = c.time;
-          break;
-        }
+      const adverse =
+        result.signal === "BUY"
+          ? entry - c.low
+          : c.high - entry;
 
-        if (hitTarget) {
-          outcome = "WIN";
-          exitPrice = target;
-          exitTime = c.time;
-          break;
-        }
-      } else {
-        const hitSL = c.high >= sl;
-        const hitTarget = c.low <= target;
+      maxFavorable = Math.max(maxFavorable, favorable);
+      maxAdverse = Math.max(maxAdverse, adverse);
 
-        if (hitSL) {
-          outcome = "LOSS";
-          exitPrice = sl;
-          exitTime = c.time;
-          break;
-        }
-
-        if (hitTarget) {
-          outcome = "WIN";
-          exitPrice = target;
-          exitTime = c.time;
-          break;
-        }
-      }
+      if (j >= i + 10) break;
     }
 
     trades.push({
       signal: result.signal,
       entry,
-      stopLoss: sl,
-      backtestTarget: target,
-      outcome,
       signalTime: data[i].time,
-      exitTime,
-      exitPrice
+      movement,
+      maxFavorable,
+      maxAdverse,
+      maxFavorablePercent: Number(
+        ((maxFavorable / entry) * 100).toFixed(4)
+      ),
+      maxAdversePercent: Number(
+        ((maxAdverse / entry) * 100).toFixed(4)
+      )
     });
-
-    if (outcome === "OPEN") {
-      setupLocked = false;
-    }
   }
 
-  const wins = trades.filter(t => t.outcome === "WIN").length;
-  const losses = trades.filter(t => t.outcome === "LOSS").length;
-  const openTrades = trades.filter(t => t.outcome === "OPEN").length;
+  const buys = trades.filter(t => t.signal === "BUY").length;
+  const sells = trades.filter(t => t.signal === "SELL").length;
 
   return {
     candlesTested: data.length,
     trades: trades.length,
-    wins,
-    losses,
-    openTrades,
-    winRate: trades.length
-      ? Number(((wins / trades.length) * 100).toFixed(2))
-      : 0,
+    buys,
+    sells,
     trades
   };
 }
@@ -1372,11 +1343,9 @@ async function runAutomaticScan(env) {
         `Signal: ${result.signal}\n` +
         `Price: ${result.price}\n` +
         `Entry: ${result.entry}\n` +
-        `Stop Loss: ${result.stopLoss}\n` +
         `Trend: ${result.trend}\n` +
         `Pullback: ${result.pullback}\n` +
         `Confirmation: ${result.confirmation}\n` +
-        `RSI: ${Number.isFinite(result.rsi) ? result.rsi.toFixed(2) : "N/A"}\n` +
         `Structure: ${result.structure}`;
 
       await sendTelegram(chatId, text, env);
@@ -1554,7 +1523,7 @@ Structure: ${result.structure}`;
         reply += `
 
 Entry: ${result.entry}
-Stop Loss: ${result.stopLoss}`;
+Entry: ${result.entry}`;
       }
 
       await sendTelegram(chatId, reply, env);

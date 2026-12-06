@@ -31,7 +31,8 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
     buySignals: 0,
     sellSignals: 0,
     rrRejected: 0,
-    noSignal: 0
+    noSignal: 0,
+    confirmationDetails: []
   };
 
   if (data.length < 230) {
@@ -62,6 +63,23 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
     if (r.signal === "BUY") stats.buySignals++;
     else if (r.signal === "SELL") stats.sellSignals++;
     else stats.noSignal++;
+
+    if (r.signal === "BUY" || r.signal === "SELL") {
+      stats.confirmationDetails.push({
+        candleTime: history[history.length - 1].time,
+        signal: r.signal,
+        price: r.price,
+        trend: r.trend,
+        pullback: r.pullback,
+        pullbackDirection: r.pullbackDirection,
+        rsi: r.rsi,
+        atr: r.atr,
+        entry: r.entry,
+        stopLoss: r.stopLoss,
+        structure: r.structure,
+        confirmation: r.confirmation
+      });
+    }
 
     if (
       r.confirmation &&

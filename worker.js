@@ -545,7 +545,6 @@ function calculateSignal(candles, symbol, timeframe) {
 
     const momentum =
       current.close > current.open &&
-      currentRsi > 50 &&
       bodyRatio >= 0.45 &&
       Number.isFinite(currentAo) &&
       Number.isFinite(previousAo) &&
@@ -565,7 +564,6 @@ function calculateSignal(candles, symbol, timeframe) {
 
     const momentum =
       current.close < current.open &&
-      currentRsi < 50 &&
       bodyRatio >= 0.45 &&
       Number.isFinite(currentAo) &&
       Number.isFinite(previousAo) &&

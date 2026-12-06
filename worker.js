@@ -466,9 +466,16 @@ function detectPullbackStructure(candles, trend, lookback = 8) {
   if (trend === "BEARISH") {
     const pullbackHigh = Math.max(...previous.map(c => c.high));
     const pullbackLow = Math.min(...previous.map(c => c.low));
-    const start = previous[0].close;
 
-    if (pullbackHigh > start) {
+    let counterTrendCloses = 0;
+
+    for (let i = 1; i < previous.length; i++) {
+      if (previous[i].close > previous[i - 1].close) {
+        counterTrendCloses++;
+      }
+    }
+
+    if (counterTrendCloses >= 2) {
       return {
         active: true,
         direction: "BEARISH",
@@ -481,9 +488,16 @@ function detectPullbackStructure(candles, trend, lookback = 8) {
   if (trend === "BULLISH") {
     const pullbackHigh = Math.max(...previous.map(c => c.high));
     const pullbackLow = Math.min(...previous.map(c => c.low));
-    const start = previous[0].close;
 
-    if (pullbackLow < start) {
+    let counterTrendCloses = 0;
+
+    for (let i = 1; i < previous.length; i++) {
+      if (previous[i].close < previous[i - 1].close) {
+        counterTrendCloses++;
+      }
+    }
+
+    if (counterTrendCloses >= 2) {
       return {
         active: true,
         direction: "BULLISH",

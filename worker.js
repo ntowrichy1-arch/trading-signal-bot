@@ -735,7 +735,6 @@ function calculateSignal(candles, symbol, timeframe) {
       Number.isFinite(currentAo) &&
       Number.isFinite(previousAo) &&
       Number.isFinite(beforePreviousAo) &&
-      previousAo <= beforePreviousAo &&
       currentAo > previousAo;
 
     if (breakout && momentum) {
@@ -754,7 +753,6 @@ function calculateSignal(candles, symbol, timeframe) {
       Number.isFinite(currentAo) &&
       Number.isFinite(previousAo) &&
       Number.isFinite(beforePreviousAo) &&
-      previousAo >= beforePreviousAo &&
       currentAo < previousAo;
 
     if (breakout && momentum) {

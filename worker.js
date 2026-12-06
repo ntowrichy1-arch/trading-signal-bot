@@ -879,6 +879,8 @@ function calculateSignal(candles, symbol, timeframe) {
       atr: currentAtr,
       entry: null,
       stopLoss: null,
+      pullbackHigh,
+      pullbackLow,
       structure
     };
   }
@@ -897,6 +899,8 @@ function calculateSignal(candles, symbol, timeframe) {
     rsi: currentRsi,
     atr: currentAtr,
     entry,
+    pullbackHigh,
+    pullbackLow,
     structure
   };
 }
@@ -914,6 +918,8 @@ async function runBacktest(candles, tf, maxBars = 300) {
   }
 
   let setupLocked = false;
+  let lockedPullbackHigh = null;
+  let lockedPullbackLow = null;
 
   for (let i = 220; i < data.length - 10; i++) {
     const history = data.slice(0, i + 1);
@@ -923,6 +929,25 @@ async function runBacktest(candles, tf, maxBars = 300) {
 
     if (setupLocked && result.pullback === "NONE") {
       setupLocked = false;
+      lockedPullbackHigh = null;
+      lockedPullbackLow = null;
+    }
+
+    if (
+      setupLocked &&
+      result.pullback === "ACTIVE" &&
+      Number.isFinite(result.pullbackHigh) &&
+      Number.isFinite(result.pullbackLow)
+    ) {
+      const samePullback =
+        Number.isFinite(lockedPullbackHigh) &&
+        Number.isFinite(lockedPullbackLow) &&
+        Math.abs(result.pullbackHigh - lockedPullbackHigh) < result.atr * 0.25 &&
+        Math.abs(result.pullbackLow - lockedPullbackLow) < result.atr * 0.25;
+
+      if (!samePullback) {
+        setupLocked = false;
+      }
     }
 
     if (!["BUY", "SELL"].includes(result.signal)) {
@@ -938,6 +963,8 @@ async function runBacktest(candles, tf, maxBars = 300) {
     }
 
     setupLocked = true;
+    lockedPullbackHigh = result.pullbackHigh;
+    lockedPullbackLow = result.pullbackLow;
 
     const movement = {};
 

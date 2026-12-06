@@ -314,24 +314,51 @@ function fibonacciRetracement(candles, lookback = 20) {
 
   let high = -Infinity;
   let low = Infinity;
+  let highIndex = -1;
+  let lowIndex = -1;
 
-  for (const c of recent) {
-    high = Math.max(high, c.high);
-    low = Math.min(low, c.low);
+  for (let i = 0; i < recent.length; i++) {
+    const c = recent[i];
+
+    if (c.high > high) {
+      high = c.high;
+      highIndex = i;
+    }
+
+    if (c.low < low) {
+      low = c.low;
+      lowIndex = i;
+    }
   }
 
   const range = high - low;
 
-  if (!Number.isFinite(range) || range <= 0) {
+  if (
+    !Number.isFinite(range) ||
+    range <= 0 ||
+    highIndex === lowIndex
+  ) {
     return null;
   }
 
+  if (lowIndex < highIndex) {
+    return {
+      direction: "BULLISH",
+      high,
+      low,
+      level382: high - range * 0.382,
+      level500: high - range * 0.500,
+      level618: high - range * 0.618
+    };
+  }
+
   return {
+    direction: "BEARISH",
     high,
     low,
-    level382: high - range * 0.382,
-    level500: high - range * 0.500,
-    level618: high - range * 0.618
+    level382: low + range * 0.382,
+    level500: low + range * 0.500,
+    level618: low + range * 0.618
   };
 }
 
@@ -464,7 +491,8 @@ function calculateSignal(candles, symbol, timeframe) {
     c.low <= e20 ||
     c.low <= e50 ||
     (fib &&
-      c.low <= fib.level382 &&
+      fib.direction === "BULLISH" &&
+      c.low <= fib.level618 &&
       c.close >= fib.level618)
   );
 
@@ -472,7 +500,8 @@ function calculateSignal(candles, symbol, timeframe) {
     c.high >= e20 ||
     c.high >= e50 ||
     (fib &&
-      c.high >= fib.level382 &&
+      fib.direction === "BEARISH" &&
+      c.high >= fib.level618 &&
       c.close <= fib.level618)
   );
 

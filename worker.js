@@ -655,6 +655,9 @@ function calculateSignal(candles, symbol, timeframe) {
   const rsiValues = rsi(candles, 14);
   const atrValues = atr(candles, 14);
 
+  const e13Values = ema(candles, 13);
+  const e13 = e13Values[e13Values.length - 1];
+
   const e20 = ema20Values[ema20Values.length - 1];
   const e50 = ema50Values[ema50Values.length - 1];
   const e200 = ema200Values[ema200Values.length - 1];
@@ -728,12 +731,13 @@ function calculateSignal(candles, symbol, timeframe) {
 
   if (trend === "BULLISH" && pullback === "ACTIVE") {
     const breakout = current.close > pullbackHigh;
+    const ema13Confirmation = current.close > e13;
 
     const momentum =
       current.close > current.open &&
       bodyRatio >= 0.45;
 
-    if (breakout && momentum) {
+    if (breakout && ema13Confirmation && momentum) {
       signal = "BUY";
       confirmation =
         "Bullish pullback ended with structure break and momentum confirmation.";
@@ -742,12 +746,13 @@ function calculateSignal(candles, symbol, timeframe) {
 
   if (trend === "BEARISH" && pullback === "ACTIVE") {
     const breakout = current.close < pullbackLow;
+    const ema13Confirmation = current.close < e13;
 
     const momentum =
       current.close < current.open &&
       bodyRatio >= 0.45;
 
-    if (breakout && momentum) {
+    if (breakout && ema13Confirmation && momentum) {
       signal = "SELL";
       confirmation =
         "Bearish pullback ended with structure break and momentum confirmation.";

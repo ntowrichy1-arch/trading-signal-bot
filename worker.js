@@ -825,20 +825,13 @@ async function runBacktest(candles, tf, maxBars = 300) {
   }
 
   let setupLocked = false;
-  let inTrade = false;
-  let trade = null;
 
   for (let i = 220; i < data.length - 2; i++) {
-    if (inTrade) continue;
-
     const history = data.slice(0, i + 1);
     const result = calculateSignal(history, "BACKTEST", tf);
 
-    if (!result) {
-      continue;
-    }
+    if (!result) continue;
 
-    // A completed pullback unlocks the system for a future setup.
     if (setupLocked && result.pullback === "NONE") {
       setupLocked = false;
     }
@@ -847,7 +840,6 @@ async function runBacktest(candles, tf, maxBars = 300) {
       continue;
     }
 
-    // Wait for a fresh pullback before allowing another signal.
     if (setupLocked) continue;
 
     const entry = result.entry;
@@ -856,10 +848,22 @@ async function runBacktest(candles, tf, maxBars = 300) {
     if (
       !Number.isFinite(entry) ||
       !Number.isFinite(sl)
-    ) continue;
+    ) {
+      continue;
+    }
+
+    const risk = Math.abs(entry - sl);
+
+    if (!Number.isFinite(risk) || risk <= 0) {
+      continue;
+    }
+
+    const target =
+      result.signal === "BUY"
+        ? entry + risk
+        : entry - risk;
 
     setupLocked = true;
-    inTrade = true;
 
     let outcome = "OPEN";
     let exitPrice = null;
@@ -870,6 +874,7 @@ async function runBacktest(candles, tf, maxBars = 300) {
 
       if (result.signal === "BUY") {
         const hitSL = c.low <= sl;
+        const hitTarget = c.high >= target;
 
         if (hitSL) {
           outcome = "LOSS";
@@ -877,43 +882,62 @@ async function runBacktest(candles, tf, maxBars = 300) {
           exitTime = c.time;
           break;
         }
+
+        if (hitTarget) {
+          outcome = "WIN";
+          exitPrice = target;
+          exitTime = c.time;
+          break;
+        }
       } else {
         const hitSL = c.high >= sl;
+        const hitTarget = c.low <= target;
 
         if (hitSL) {
           outcome = "LOSS";
           exitPrice = sl;
+          exitTime = c.time;
+          break;
+        }
+
+        if (hitTarget) {
+          outcome = "WIN";
+          exitPrice = target;
           exitTime = c.time;
           break;
         }
       }
     }
 
-    if (outcome === "OPEN") {
-      inTrade = false;
-      continue;
-    }
-
     trades.push({
       signal: result.signal,
       entry,
       stopLoss: sl,
+      backtestTarget: target,
       outcome,
       signalTime: data[i].time,
-      exitTime
+      exitTime,
+      exitPrice
     });
 
-    inTrade = false;
+    if (outcome === "OPEN") {
+      setupLocked = false;
+    }
   }
 
+  const wins = trades.filter(t => t.outcome === "WIN").length;
   const losses = trades.filter(t => t.outcome === "LOSS").length;
   const openTrades = trades.filter(t => t.outcome === "OPEN").length;
 
   return {
     candlesTested: data.length,
     trades: trades.length,
+    wins,
     losses,
     openTrades,
+    winRate: trades.length
+      ? Number(((wins / trades.length) * 100).toFixed(2))
+      : 0,
     trades
   };
 }

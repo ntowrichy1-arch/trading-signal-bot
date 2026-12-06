@@ -455,6 +455,52 @@ function findResistance(candles, price) {
   return Math.min(...levels);
 }
 
+function detectPullbackStructure(candles, trend, lookback = 8) {
+  if (!candles || candles.length < lookback + 2) {
+    return null;
+  }
+
+  const recent = candles.slice(-(lookback + 1));
+  const previous = recent.slice(0, -1);
+
+  if (trend === "BEARISH") {
+    const pullbackHigh = Math.max(...previous.map(c => c.high));
+    const pullbackLow = Math.min(...previous.map(c => c.low));
+    const start = previous[0].close;
+
+    if (pullbackHigh > start) {
+      return {
+        active: true,
+        direction: "BEARISH",
+        high: pullbackHigh,
+        low: pullbackLow
+      };
+    }
+  }
+
+  if (trend === "BULLISH") {
+    const pullbackHigh = Math.max(...previous.map(c => c.high));
+    const pullbackLow = Math.min(...previous.map(c => c.low));
+    const start = previous[0].close;
+
+    if (pullbackLow < start) {
+      return {
+        active: true,
+        direction: "BULLISH",
+        high: pullbackHigh,
+        low: pullbackLow
+      };
+    }
+  }
+
+  return {
+    active: false,
+    direction: null,
+    high: null,
+    low: null
+  };
+}
+
 function calculateSignal(candles, symbol, timeframe) {
   if (!candles || candles.length < 220) {
     return {
@@ -503,41 +549,26 @@ function calculateSignal(candles, symbol, timeframe) {
   }
 
   const recent = candles.slice(-8);
-  const fib = fibonacciRetracement(candles, 20);
-
-  const bullishPullback = recent.some(c =>
-    c.low <= e20 ||
-    c.low <= e50 ||
-    (fib &&
-      fib.direction === "BULLISH" &&
-      c.low <= fib.level618 &&
-      c.close >= fib.level618)
+  const pullbackStructure = detectPullbackStructure(
+    candles,
+    trend,
+    8
   );
 
-  const bearishPullback = recent.some(c =>
-    c.high >= e20 ||
-    c.high >= e50 ||
-    (fib &&
-      fib.direction === "BEARISH" &&
-      c.high >= fib.level618 &&
-      c.close <= fib.level618)
-  );
+  const pullbackLow =
+    pullbackStructure?.low ??
+    Math.min(...recent.slice(0, -1).map(c => c.low));
 
-  const pullbackCandles = recent.slice(0, -1);
-  const pullbackLow = Math.min(...pullbackCandles.map(c => c.low));
-  const pullbackHigh = Math.max(...pullbackCandles.map(c => c.high));
+  const pullbackHigh =
+    pullbackStructure?.high ??
+    Math.max(...recent.slice(0, -1).map(c => c.high));
 
   let pullback = "NONE";
   let pullbackDirection = null;
 
-  if (trend === "BULLISH" && bullishPullback) {
+  if (pullbackStructure?.active) {
     pullback = "ACTIVE";
-    pullbackDirection = "BULLISH";
-  }
-
-  if (trend === "BEARISH" && bearishPullback) {
-    pullback = "ACTIVE";
-    pullbackDirection = "BEARISH";
+    pullbackDirection = pullbackStructure.direction;
   }
 
   const current = candles[candles.length - 1];

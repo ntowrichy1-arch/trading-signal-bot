@@ -810,7 +810,8 @@ export default {
 async function getActiveWatches(env) {
   const result = await env.DB
     .prepare(
-      `SELECT id, chat_id, symbol, timeframe, mode
+      `SELECT id, chat_id, symbol, timeframe, mode,
+              last_signal, last_signal_candle
        FROM watches
        WHERE active = 1
        ORDER BY id`
@@ -888,15 +889,56 @@ async function getWatchList(env, chatId) {
 }
 
 async function runAutomaticScan(env) {
-  const assets = ["BTCUSD", "ETHUSD", "EURUSD", "GBPUSD"];
-  const timeframe = "1H";
+  const watches = await getActiveWatches(env);
 
-  for (const symbol of assets) {
+  for (const watch of watches) {
+    const symbol = watch.symbol;
+    const timeframe = watch.timeframe;
+    const chatId = watch.chat_id;
+
     try {
       const candles = await getCandles(symbol, timeframe);
       const result = calculateSignal(candles, symbol, timeframe);
 
-      if (!result || !["BUY", "SELL"].includes(result.signal)) {
+      if (!result) {
+        continue;
+      }
+
+      // A pullback ending creates the opportunity to unlock
+      // a future signal from a new setup.
+      if (
+        watch.last_signal &&
+        result.pullback === "NONE"
+      ) {
+        await env.DB
+          .prepare(
+            `UPDATE watches
+             SET last_signal = NULL,
+                 last_signal_candle = NULL
+             WHERE id = ?`
+          )
+          .bind(watch.id)
+          .run();
+
+        continue;
+      }
+
+      if (!["BUY", "SELL"].includes(result.signal)) {
+        continue;
+      }
+
+      const signalCandle =
+        candles[candles.length - 1]?.time ?? null;
+
+      // Prevent the same setup from generating repeated alerts.
+      if (
+        watch.last_signal === result.signal &&
+        watch.last_signal_candle === signalCandle
+      ) {
+        continue;
+      }
+
+      if (watch.last_signal === result.signal) {
         continue;
       }
 
@@ -914,19 +956,24 @@ async function runAutomaticScan(env) {
         `RSI: ${Number.isFinite(result.rsi) ? result.rsi.toFixed(2) : "N/A"}\n` +
         `Structure: ${result.structure}`;
 
-      const chatId = env.TELEGRAM_CHAT_ID;
-
-      if (!chatId) {
-        throw new Error("TELEGRAM_CHAT_ID is not configured.");
-      }
-
       await sendTelegram(chatId, text, env);
+
+      await env.DB
+        .prepare(
+          `UPDATE watches
+           SET last_signal = ?,
+               last_signal_candle = ?
+           WHERE id = ?`
+        )
+        .bind(result.signal, signalCandle, watch.id)
+        .run();
     } catch (error) {
-      console.error(`Automatic scan failed for ${symbol}: ${error.message}`);
+      console.error(
+        `Automatic scan failed for ${symbol} ${timeframe}: ${error.message}`
+      );
     }
   }
 }
-
 async function handleTelegram(update, env) {
   const msg = update.message;
 
@@ -1064,6 +1111,7 @@ ${error.message}`,
     const timeframe = signalMatch[2].toUpperCase();
 
     try {
+      await saveWatch(env, chatId, symbol, timeframe, "SIGNAL");
       const candles = await getCandles(symbol, timeframe);
       const result = calculateSignal(candles, symbol, timeframe);
 

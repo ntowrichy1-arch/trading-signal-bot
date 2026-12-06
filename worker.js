@@ -918,8 +918,7 @@ async function runBacktest(candles, tf, maxBars = 300) {
   }
 
   let setupLocked = false;
-  let lockedPullbackHigh = null;
-  let lockedPullbackLow = null;
+  let waitingForNewPullback = false;
 
   for (let i = 220; i < data.length - 10; i++) {
     const history = data.slice(0, i + 1);
@@ -927,34 +926,28 @@ async function runBacktest(candles, tf, maxBars = 300) {
 
     if (!result) continue;
 
-    if (setupLocked && result.pullback === "NONE") {
-      setupLocked = false;
-      lockedPullbackHigh = null;
-      lockedPullbackLow = null;
+    // After a signal, ignore everything until the old pullback is gone.
+    if (setupLocked) {
+      if (result.pullback === "NONE") {
+        setupLocked = false;
+        waitingForNewPullback = true;
+      }
+      continue;
     }
 
-    if (
-      setupLocked &&
-      result.pullback === "ACTIVE" &&
-      Number.isFinite(result.pullbackHigh) &&
-      Number.isFinite(result.pullbackLow)
-    ) {
-      const samePullback =
-        Number.isFinite(lockedPullbackHigh) &&
-        Number.isFinite(lockedPullbackLow) &&
-        Math.abs(result.pullbackHigh - lockedPullbackHigh) < result.atr * 0.25 &&
-        Math.abs(result.pullbackLow - lockedPullbackLow) < result.atr * 0.25;
-
-      if (!samePullback) {
-        setupLocked = false;
+    // Once the old pullback has disappeared, require a genuinely new
+    // ACTIVE pullback before another signal can be accepted.
+    if (waitingForNewPullback) {
+      if (result.pullback !== "ACTIVE") {
+        continue;
       }
+
+      waitingForNewPullback = false;
     }
 
     if (!["BUY", "SELL"].includes(result.signal)) {
       continue;
     }
-
-    if (setupLocked) continue;
 
     const entry = result.entry;
 
@@ -963,8 +956,6 @@ async function runBacktest(candles, tf, maxBars = 300) {
     }
 
     setupLocked = true;
-    lockedPullbackHigh = result.pullbackHigh;
-    lockedPullbackLow = result.pullbackLow;
 
     const movement = {};
 

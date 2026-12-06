@@ -271,6 +271,70 @@ function atr(candles, period = 14) {
   return result;
 }
 
+function awesomeOscillator(candles) {
+  const medianPrices = candles.map(
+    c => (c.high + c.low) / 2
+  );
+
+  const fast = [];
+  const slow = [];
+  const ao = [];
+
+  for (let i = 0; i < medianPrices.length; i++) {
+    if (i >= 4) {
+      let sum = 0;
+      for (let j = i - 4; j <= i; j++) {
+        sum += medianPrices[j];
+      }
+      fast[i] = sum / 5;
+    }
+
+    if (i >= 33) {
+      let sum = 0;
+      for (let j = i - 33; j <= i; j++) {
+        sum += medianPrices[j];
+      }
+      slow[i] = sum / 34;
+    }
+
+    if (Number.isFinite(fast[i]) && Number.isFinite(slow[i])) {
+      ao[i] = fast[i] - slow[i];
+    }
+  }
+
+  return ao;
+}
+
+function fibonacciRetracement(candles, lookback = 20) {
+  const recent = candles.slice(-lookback);
+
+  if (recent.length < 2) {
+    return null;
+  }
+
+  let high = -Infinity;
+  let low = Infinity;
+
+  for (const c of recent) {
+    high = Math.max(high, c.high);
+    low = Math.min(low, c.low);
+  }
+
+  const range = high - low;
+
+  if (!Number.isFinite(range) || range <= 0) {
+    return null;
+  }
+
+  return {
+    high,
+    low,
+    level382: high - range * 0.382,
+    level500: high - range * 0.500,
+    level618: high - range * 0.618
+  };
+}
+
 function detectStructure(candles) {
   if (!candles || candles.length < 40) {
     return "NEUTRAL";
@@ -394,13 +458,22 @@ function calculateSignal(candles, symbol, timeframe) {
   }
 
   const recent = candles.slice(-8);
+  const fib = fibonacciRetracement(candles, 20);
 
-  const bullishPullback = recent.some(
-    c => c.low <= e20 || c.low <= e50
+  const bullishPullback = recent.some(c =>
+    c.low <= e20 ||
+    c.low <= e50 ||
+    (fib &&
+      c.low <= fib.level382 &&
+      c.close >= fib.level618)
   );
 
-  const bearishPullback = recent.some(
-    c => c.high >= e20 || c.high >= e50
+  const bearishPullback = recent.some(c =>
+    c.high >= e20 ||
+    c.high >= e50 ||
+    (fib &&
+      c.high >= fib.level382 &&
+      c.close <= fib.level618)
   );
 
   let pullback = "NONE";
@@ -427,6 +500,10 @@ function calculateSignal(candles, symbol, timeframe) {
 
   const bodyRatio = body / range;
 
+  const aoValues = awesomeOscillator(candles);
+  const currentAo = aoValues[aoValues.length - 1];
+  const previousAo = aoValues[aoValues.length - 2];
+
   let signal = "NO SIGNAL";
   let confirmation = "Pullback has not confirmed its end.";
 
@@ -436,7 +513,10 @@ function calculateSignal(candles, symbol, timeframe) {
     const momentum =
       current.close > current.open &&
       currentRsi > 50 &&
-      bodyRatio >= 0.45;
+      bodyRatio >= 0.45 &&
+      Number.isFinite(currentAo) &&
+      Number.isFinite(previousAo) &&
+      currentAo > previousAo;
 
     if (breakout && momentum) {
       signal = "BUY";
@@ -451,7 +531,10 @@ function calculateSignal(candles, symbol, timeframe) {
     const momentum =
       current.close < current.open &&
       currentRsi < 50 &&
-      bodyRatio >= 0.45;
+      bodyRatio >= 0.45 &&
+      Number.isFinite(currentAo) &&
+      Number.isFinite(previousAo) &&
+      currentAo < previousAo;
 
     if (breakout && momentum) {
       signal = "SELL";

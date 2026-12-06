@@ -505,6 +505,9 @@ function calculateSignal(candles, symbol, timeframe) {
       c.close <= fib.level618)
   );
 
+  const pullbackLow = Math.min(...recent.map(c => c.low));
+  const pullbackHigh = Math.max(...recent.map(c => c.high));
+
   let pullback = "NONE";
   let pullbackDirection = null;
 
@@ -538,7 +541,7 @@ function calculateSignal(candles, symbol, timeframe) {
   let confirmation = "Pullback has not confirmed its end.";
 
   if (trend === "BULLISH" && pullback === "ACTIVE") {
-    const breakout = current.close > previous.high;
+    const breakout = current.close > pullbackHigh;
 
     const momentum =
       current.close > current.open &&
@@ -558,7 +561,7 @@ function calculateSignal(candles, symbol, timeframe) {
   }
 
   if (trend === "BEARISH" && pullback === "ACTIVE") {
-    const breakout = current.close < previous.low;
+    const breakout = current.close < pullbackLow;
 
     const momentum =
       current.close < current.open &&

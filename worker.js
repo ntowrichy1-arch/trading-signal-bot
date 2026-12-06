@@ -502,7 +502,7 @@ function calculateSignal(candles, symbol, timeframe) {
     trend = "BEARISH";
   }
 
-  const recent = candles.slice(-12);
+  const recent = candles.slice(-8);
   const fib = fibonacciRetracement(candles, 20);
 
   const bullishPullback = recent.some(c =>

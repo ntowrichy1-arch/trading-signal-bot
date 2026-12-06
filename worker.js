@@ -1513,7 +1513,7 @@ ${error.message}`,
   }
 
   const signalMatch = text.match(
-    /^signal\s+([A-Za-z0-9._/-]+)\s+(5M|15M|30M|1H|2H|4H|1D)$/i
+    /^(?:signal|analyze)\s+([A-Za-z0-9._/-]+)\s+(5M|15M|30M|1H|2H|4H|1D)$/i
   );
 
   if (signalMatch) {

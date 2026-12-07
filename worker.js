@@ -1,4 +1,3 @@
-const TELEGRAM_API = "https://api.telegram.org";
 const YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart";
 
 const TIMEFRAMES = {
@@ -31,12 +30,7 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
     buySignals: 0,
     sellSignals: 0,
     rrRejected: 0,
-    noSignal: 0,
-    confirmationDetails: [],
-    aoDetails: [],
-    breakoutPassed: 0,
-    candleStrengthPassed: 0,
-    aoMomentumPassed: 0
+    noSignal: 0
   };
 
   if (data.length < 230) {
@@ -64,144 +58,9 @@ async function diagnoseBacktest(candles, tf, maxBars = 300) {
       stats.confirmations++;
     }
 
-    if (
-      r.trend === "BULLISH" &&
-      r.pullback === "ACTIVE"
-    ) {
-      const current = history[history.length - 1];
-      const previousCandles = history.slice(-8, -1);
-
-      const pullbackHigh = Math.max(
-        ...previousCandles.map(c => c.high)
-      );
-
-      const breakout = current.close > pullbackHigh;
-
-      const body = Math.abs(
-        current.close - current.open
-      );
-
-      const range = Math.max(
-        current.high - current.low,
-        0.00000001
-      );
-
-      const bodyRatio = body / range;
-
-      if (breakout) stats.breakoutPassed++;
-      if (breakout && bodyRatio >= 0.45) {
-        stats.candleStrengthPassed++;
-      }
-
-      const aoValues = awesomeOscillator(history);
-      const currentAo = aoValues[aoValues.length - 1];
-      const previousAo = aoValues[aoValues.length - 2];
-      const beforePreviousAo = aoValues[aoValues.length - 3];
-
-      const aoMomentum =
-        Number.isFinite(currentAo) &&
-        Number.isFinite(previousAo) &&
-        Number.isFinite(beforePreviousAo) &&
-        previousAo <= beforePreviousAo &&
-        currentAo > previousAo;
-
-      if (breakout && bodyRatio >= 0.45) {
-        stats.aoMomentumPassed++;
-
-        if (!stats.aoDetails) {
-          stats.aoDetails = [];
-        }
-
-        stats.aoDetails.push({
-          candleTime: current.time,
-          currentAo,
-          previousAo,
-          beforePreviousAo,
-          aoMomentum
-        });
-      }
-    }
-
-    if (
-      r.trend === "BEARISH" &&
-      r.pullback === "ACTIVE"
-    ) {
-      const current = history[history.length - 1];
-      const previousCandles = history.slice(-8, -1);
-
-      const pullbackLow = Math.min(
-        ...previousCandles.map(c => c.low)
-      );
-
-      const breakout = current.close < pullbackLow;
-
-      const body = Math.abs(
-        current.close - current.open
-      );
-
-      const range = Math.max(
-        current.high - current.low,
-        0.00000001
-      );
-
-      const bodyRatio = body / range;
-
-      if (breakout) stats.breakoutPassed++;
-      if (breakout && bodyRatio >= 0.45) {
-        stats.candleStrengthPassed++;
-      }
-
-      const aoValues = awesomeOscillator(history);
-      const currentAo = aoValues[aoValues.length - 1];
-      const previousAo = aoValues[aoValues.length - 2];
-      const beforePreviousAo = aoValues[aoValues.length - 3];
-
-      const aoMomentum =
-        Number.isFinite(currentAo) &&
-        Number.isFinite(previousAo) &&
-        Number.isFinite(beforePreviousAo) &&
-        previousAo >= beforePreviousAo &&
-        currentAo < previousAo;
-
-      if (breakout && bodyRatio >= 0.45) {
-        if (!stats.aoDetails) {
-          stats.aoDetails = [];
-        }
-
-        stats.aoDetails.push({
-          candleTime: current.time,
-          currentAo,
-          previousAo,
-          beforePreviousAo,
-          aoMomentum
-        });
-
-        if (aoMomentum) {
-          stats.aoMomentumPassed++;
-        }
-      }
-    }
-
     if (r.signal === "BUY") stats.buySignals++;
     else if (r.signal === "SELL") stats.sellSignals++;
     else stats.noSignal++;
-
-    if (r.signal === "BUY" || r.signal === "SELL") {
-      stats.confirmationDetails.push({
-        candleTime: history[history.length - 1].time,
-        signal: r.signal,
-        price: r.price,
-        trend: r.trend,
-        pullback: r.pullback,
-        pullbackDirection: r.pullbackDirection,
-        rsi: r.rsi,
-        atr: r.atr,
-        entry: r.entry,
-        stopLoss: r.stopLoss,
-        structure: r.structure,
-        confirmation: r.confirmation
-      });
-    }
 
     if (
       r.confirmation &&
@@ -411,97 +270,6 @@ function atr(candles, period = 14) {
   return result;
 }
 
-function awesomeOscillator(candles) {
-  const medianPrices = candles.map(
-    c => (c.high + c.low) / 2
-  );
-
-  const fast = [];
-  const slow = [];
-  const ao = [];
-
-  for (let i = 0; i < medianPrices.length; i++) {
-    if (i >= 4) {
-      let sum = 0;
-      for (let j = i - 4; j <= i; j++) {
-        sum += medianPrices[j];
-      }
-      fast[i] = sum / 5;
-    }
-
-    if (i >= 33) {
-      let sum = 0;
-      for (let j = i - 33; j <= i; j++) {
-        sum += medianPrices[j];
-      }
-      slow[i] = sum / 34;
-    }
-
-    if (Number.isFinite(fast[i]) && Number.isFinite(slow[i])) {
-      ao[i] = fast[i] - slow[i];
-    }
-  }
-
-  return ao;
-}
-
-function fibonacciRetracement(candles, lookback = 20) {
-  const recent = candles.slice(-lookback);
-
-  if (recent.length < 2) {
-    return null;
-  }
-
-  let high = -Infinity;
-  let low = Infinity;
-  let highIndex = -1;
-  let lowIndex = -1;
-
-  for (let i = 0; i < recent.length; i++) {
-    const c = recent[i];
-
-    if (c.high > high) {
-      high = c.high;
-      highIndex = i;
-    }
-
-    if (c.low < low) {
-      low = c.low;
-      lowIndex = i;
-    }
-  }
-
-  const range = high - low;
-
-  if (
-    !Number.isFinite(range) ||
-    range <= 0 ||
-    highIndex === lowIndex
-  ) {
-    return null;
-  }
-
-  if (lowIndex < highIndex) {
-    return {
-      direction: "BULLISH",
-      high,
-      low,
-      level382: high - range * 0.382,
-      level500: high - range * 0.500,
-      level618: high - range * 0.618
-    };
-  }
-
-  return {
-    direction: "BEARISH",
-    high,
-    low,
-    level382: low + range * 0.382,
-    level500: low + range * 0.500,
-    level618: low + range * 0.618
-  };
-}
-
 function detectStructure(candles) {
   if (!candles || candles.length < 40) {
     return "NEUTRAL";
@@ -577,172 +345,6 @@ function findResistance(candles, price) {
   return Math.min(...levels);
 }
 
-function detectPullbackStructure(candles, trend, lookback = 8) {
-  const windowSize = Math.max(lookback, 24);
-
-  if (!candles || candles.length < windowSize + 5) {
-    return {
-      active: false,
-      direction: null,
-      high: null,
-      low: null
-    };
-  }
-
-  // Exclude the current candle so the breakout candle
-  // cannot redefine the pullback structure.
-  const history = candles.slice(-(windowSize + 1), -1);
-
-  const atrValues = atr(candles.slice(0, -1), 14);
-  const currentAtr = atrValues[atrValues.length - 1];
-
-  if (!Number.isFinite(currentAtr) || currentAtr <= 0) {
-    return {
-      active: false,
-      direction: null,
-      high: null,
-      low: null
-    };
-  }
-
-  const pivotStrength = 2;
-
-  function isPivotHigh(i) {
-    if (i < pivotStrength || i >= history.length - pivotStrength) {
-      return false;
-    }
-
-    for (let j = 1; j <= pivotStrength; j++) {
-      if (
-        history[i].high <= history[i - j].high ||
-        history[i].high <= history[i + j].high
-      ) {
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  function isPivotLow(i) {
-    if (i < pivotStrength || i >= history.length - pivotStrength) {
-      return false;
-    }
-
-    for (let j = 1; j <= pivotStrength; j++) {
-      if (
-        history[i].low >= history[i - j].low ||
-        history[i].low >= history[i + j].low
-      ) {
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  if (trend === "BEARISH") {
-    // Bearish pullback:
-    // swing high -> higher low -> bearish break.
-    for (
-      let lowIndex = history.length - pivotStrength - 1;
-      lowIndex >= pivotStrength;
-      lowIndex--
-    ) {
-      if (!isPivotLow(lowIndex)) continue;
-
-      let highIndex = -1;
-
-      for (let i = lowIndex - 1; i >= pivotStrength; i--) {
-        if (isPivotHigh(i)) {
-          highIndex = i;
-          break;
-        }
-      }
-
-      if (highIndex === -1) continue;
-
-      const pullbackHigh = history[highIndex].high;
-      const pullbackLow = history[lowIndex].low;
-
-      if (pullbackHigh - pullbackLow < currentAtr * 0.5) {
-        continue;
-      }
-
-      const priorWindowStart = Math.max(0, highIndex - 5);
-
-      const priorLow = Math.min(
-        ...history
-          .slice(priorWindowStart, highIndex)
-          .map(c => c.low)
-      );
-
-      if (pullbackLow <= priorLow) continue;
-
-      return {
-        active: true,
-        direction: "BEARISH",
-        high: pullbackHigh,
-        low: pullbackLow
-      };
-    }
-  }
-
-  if (trend === "BULLISH") {
-    // Bullish pullback:
-    // swing low -> lower high -> bullish break.
-    for (
-      let highIndex = history.length - pivotStrength - 1;
-      highIndex >= pivotStrength;
-      highIndex--
-    ) {
-      if (!isPivotHigh(highIndex)) continue;
-
-      let lowIndex = -1;
-
-      for (let i = highIndex - 1; i >= pivotStrength; i--) {
-        if (isPivotLow(i)) {
-          lowIndex = i;
-          break;
-        }
-      }
-
-      if (lowIndex === -1) continue;
-
-      const pullbackHigh = history[highIndex].high;
-      const pullbackLow = history[lowIndex].low;
-
-      if (pullbackHigh - pullbackLow < currentAtr * 0.5) {
-        continue;
-      }
-
-      const priorWindowStart = Math.max(0, lowIndex - 5);
-
-      const priorHigh = Math.max(
-        ...history
-          .slice(priorWindowStart, lowIndex)
-          .map(c => c.high)
-      );
-
-      if (pullbackHigh >= priorHigh) continue;
-
-      return {
-        active: true,
-        direction: "BULLISH",
-        high: pullbackHigh,
-        low: pullbackLow
-      };
-    }
-  }
-
-  return {
-    active: false,
-    direction: null,
-    high: null,
-    low: null
-  };
-}
-
 function calculateSignal(candles, symbol, timeframe) {
   if (!candles || candles.length < 220) {
     return {
@@ -760,13 +362,12 @@ function calculateSignal(candles, symbol, timeframe) {
   const ema200Values = ema(candles, 200);
   const rsiValues = rsi(candles, 14);
   const atrValues = atr(candles, 14);
-
   const e13Values = ema(candles, 13);
-  const e13 = e13Values[e13Values.length - 1];
 
   const e20 = ema20Values[ema20Values.length - 1];
   const e50 = ema50Values[ema50Values.length - 1];
   const e200 = ema200Values[ema200Values.length - 1];
+  const e13 = e13Values[e13Values.length - 1];
 
   const currentRsi = rsiValues[rsiValues.length - 1];
   const currentAtr = atrValues[atrValues.length - 1];
@@ -793,8 +394,6 @@ function calculateSignal(candles, symbol, timeframe) {
     trend = "BEARISH";
   }
 
-  const current = candles[candles.length - 1];
-
   const aoValues = awesomeOscillator(candles);
   const currentAo = aoValues[aoValues.length - 1];
   const previousAo = aoValues[aoValues.length - 2];
@@ -804,88 +403,77 @@ function calculateSignal(candles, symbol, timeframe) {
   let pullbackDirection = null;
   let confirmation = "Pullback has not confirmed its end.";
 
-  let pullbackStarted = false;
+  if (trend === "BULLISH") {
+    let pullbackStarted = false;
 
-  for (let i = aoValues.length - 2; i > 0; i--) {
-    const ao = aoValues[i];
-    const prevAo = aoValues[i - 1];
-
-    if (trend === "BULLISH") {
-      if (prevAo >= 0 && ao < 0) {
-        pullbackStarted = true;
-        break;
-      }
+    for (let i = aoValues.length - 1; i > 0; i--) {
+      const ao = aoValues[i];
+      const prevAo = aoValues[i - 1];
 
       if (prevAo <= 0 && ao > 0) {
         break;
       }
-    }
 
-    if (trend === "BEARISH") {
-      if (prevAo <= 0 && ao > 0) {
+      if (prevAo >= 0 && ao < 0) {
         pullbackStarted = true;
         break;
       }
+    }
+
+    if (pullbackStarted) {
+      pullback = "ACTIVE";
+      pullbackDirection = "BEARISH";
+    }
+
+    if (
+      pullbackStarted &&
+      previousAo <= 0 &&
+      currentAo > 0 &&
+      price > e13
+    ) {
+      signal = "BUY";
+      pullback = "ENDED";
+      pullbackDirection = "BEARISH";
+      confirmation =
+        "Bearish pullback ended as AO crossed back above zero and price reclaimed EMA13.";
+    }
+  }
+
+  if (trend === "BEARISH") {
+    let pullbackStarted = false;
+
+    for (let i = aoValues.length - 1; i > 0; i--) {
+      const ao = aoValues[i];
+      const prevAo = aoValues[i - 1];
 
       if (prevAo >= 0 && ao < 0) {
         break;
       }
+
+      if (prevAo <= 0 && ao > 0) {
+        pullbackStarted = true;
+        break;
+      }
+    }
+
+    if (pullbackStarted) {
+      pullback = "ACTIVE";
+      pullbackDirection = "BULLISH";
+    }
+
+    if (
+      pullbackStarted &&
+      previousAo >= 0 &&
+      currentAo < 0 &&
+      price < e13
+    ) {
+      signal = "SELL";
+      pullback = "ENDED";
+      pullbackDirection = "BULLISH";
+      confirmation =
+        "Bullish pullback ended as AO crossed back below zero and price fell below EMA13.";
     }
   }
-
-  if (pullbackStarted) {
-    pullback = "ACTIVE";
-    pullbackDirection =
-      trend === "BULLISH" ? "BEARISH" : "BULLISH";
-  }
-
-  if (
-    trend === "BULLISH" &&
-    pullbackStarted &&
-    previousAo <= 0 &&
-    currentAo > 0 &&
-    current.close > e13
-  ) {
-    signal = "BUY";
-    pullback = "ENDED";
-    pullbackDirection = "BEARISH";
-    confirmation =
-      "Bearish pullback ended as AO crossed back above zero and price reclaimed EMA13.";
-  }
-
-  if (
-    trend === "BEARISH" &&
-    pullbackStarted &&
-    previousAo >= 0 &&
-    currentAo < 0 &&
-    current.close < e13
-  ) {
-    signal = "SELL";
-    pullback = "ENDED";
-    pullbackDirection = "BULLISH";
-    confirmation =
-      "Bullish pullback ended as AO crossed back below zero and price fell below EMA13.";
-  }
-
-  if (signal === "NO SIGNAL") {
-    return {
-      symbol,
-      timeframe,
-      signal,
-      price,
-      trend,
-      pullback,
-      pullbackDirection,
-      confirmation,
-      rsi: currentRsi,
-      atr: currentAtr,
-      entry: null,
-      stopLoss: null,
-      structure
-    };
-  }
-
-  const entry = price;
 
   return {
     symbol,
@@ -898,7 +486,8 @@ function calculateSignal(candles, symbol, timeframe) {
     confirmation,
     rsi: currentRsi,
     atr: currentAtr,
-    entry,
+    entry: signal === "BUY" || signal === "SELL" ? price : null,
+    stopLoss: null,
     structure
   };
 }
@@ -916,130 +505,149 @@ async function runBacktest(candles, tf, maxBars = 300) {
   }
 
   let setupLocked = false;
-  let waitingForNewPullback = false;
+  let inTrade = false;
+  let trade = null;
 
-  for (let i = 220; i < data.length - 10; i++) {
+  for (let i = 220; i < data.length - 2; i++) {
+    if (inTrade) continue;
+
     const history = data.slice(0, i + 1);
     const result = calculateSignal(history, "BACKTEST", tf);
 
-    if (!result) continue;
-
-    // After a signal, ignore everything until the old pullback is gone.
-    if (setupLocked) {
-      if (result.pullback === "NONE") {
-        setupLocked = false;
-        waitingForNewPullback = true;
-      }
+    if (!result) {
       continue;
     }
 
-    // Once the old pullback has disappeared, require a genuinely new
-    // ACTIVE pullback before another signal can be accepted.
-    if (waitingForNewPullback) {
-      if (result.pullback !== "ACTIVE") {
-        continue;
-      }
-
-      waitingForNewPullback = false;
+    // A completed pullback unlocks the system for a future setup.
+    if (setupLocked && result.pullback === "NONE") {
+      setupLocked = false;
     }
 
     if (!["BUY", "SELL"].includes(result.signal)) {
       continue;
     }
 
-    const entry = result.entry;
+    // Wait for a fresh pullback before allowing another signal.
+    if (setupLocked) continue;
 
-    if (!Number.isFinite(entry)) {
-      continue;
-    }
+    const entry = result.entry;
+    const sl = result.stopLoss;
+    const tp = result.takeProfit;
+
+    if (
+      !Number.isFinite(entry) ||
+      !Number.isFinite(sl) ||
+      !Number.isFinite(tp)
+    ) continue;
+
+    const risk = Math.abs(entry - sl);
+    if (!risk) continue;
 
     setupLocked = true;
+    inTrade = true;
 
-    const movement = {};
-
-    for (const barsAhead of [1, 3, 5, 10]) {
-      const candle = data[i + barsAhead];
-
-      if (!candle) continue;
-
-      const favorable =
-        result.signal === "BUY"
-          ? candle.close - entry
-          : entry - candle.close;
-
-      const adverse =
-        result.signal === "BUY"
-          ? entry - candle.close
-          : candle.close - entry;
-
-      movement[`bars${barsAhead}`] = {
-        price: candle.close,
-        favorableMove: favorable,
-        adverseMove: adverse,
-        favorablePercent: Number(
-          ((favorable / entry) * 100).toFixed(4)
-        ),
-        adversePercent: Number(
-          ((adverse / entry) * 100).toFixed(4)
-        )
-      };
-    }
-
-    let maxFavorable = 0;
-    let maxAdverse = 0;
+    let outcome = "OPEN";
+    let exitPrice = null;
+    let rMultiple = null;
+    let exitTime = null;
 
     for (let j = i + 1; j < data.length; j++) {
       const c = data[j];
 
-      const favorable =
-        result.signal === "BUY"
-          ? c.high - entry
-          : entry - c.low;
+      if (result.signal === "BUY") {
+        const hitSL = c.low <= sl;
+        const hitTP = c.high >= tp;
 
-      const adverse =
-        result.signal === "BUY"
-          ? entry - c.low
-          : c.high - entry;
+        // Conservative assumption if both are touched in one candle.
+        if (hitSL) {
+          outcome = "LOSS";
+          exitPrice = sl;
+          rMultiple = -1;
+          exitTime = c.time;
+          break;
+        }
 
-      maxFavorable = Math.max(maxFavorable, favorable);
-      maxAdverse = Math.max(maxAdverse, adverse);
+        if (hitTP) {
+          outcome = "WIN";
+          exitPrice = tp;
+          rMultiple = Math.abs(tp - entry) / risk;
+          exitTime = c.time;
+          break;
+        }
+      } else {
+        const hitSL = c.high >= sl;
+        const hitTP = c.low <= tp;
 
-      if (j >= i + 10) break;
+        if (hitSL) {
+          outcome = "LOSS";
+          exitPrice = sl;
+          rMultiple = -1;
+          exitTime = c.time;
+          break;
+        }
+
+        if (hitTP) {
+          outcome = "WIN";
+          exitPrice = tp;
+          rMultiple = Math.abs(entry - tp) / risk;
+          exitTime = c.time;
+          break;
+        }
+      }
+    }
+
+    if (outcome === "OPEN") {
+      inTrade = false;
+      continue;
     }
 
     trades.push({
       signal: result.signal,
       entry,
+      stopLoss: sl,
+      takeProfit: tp,
+      outcome,
+      rMultiple: Number(rMultiple.toFixed(2)),
       signalTime: data[i].time,
-      movement,
-      maxFavorable,
-      maxAdverse,
-      maxFavorablePercent: Number(
-        ((maxFavorable / entry) * 100).toFixed(4)
-      ),
-      maxAdversePercent: Number(
-        ((maxAdverse / entry) * 100).toFixed(4)
-      )
+      exitTime
     });
+
+    inTrade = false;
   }
 
-  const buys = trades.filter(t => t.signal === "BUY").length;
-  const sells = trades.filter(t => t.signal === "SELL").length;
+  const wins = trades.filter(t => t.outcome === "WIN").length;
+  const losses = trades.filter(t => t.outcome === "LOSS").length;
+  const totalR = trades.reduce((sum, t) => sum + t.rMultiple, 0);
+  const winRate = trades.length
+    ? (wins / trades.length) * 100
+    : 0;
+
+  let equity = 0;
+  let peak = 0;
+  let maxDrawdown = 0;
+
+  for (const t of trades) {
+    equity += t.rMultiple;
+    peak = Math.max(peak, equity);
+    maxDrawdown = Math.max(maxDrawdown, peak - equity);
+  }
 
   return {
     candlesTested: data.length,
     trades: trades.length,
-    buys,
-    sells,
+    wins,
+    losses,
+    winRate: Number(winRate.toFixed(2)),
+    totalR: Number(totalR.toFixed(2)),
+    averageR: trades.length
+      ? Number((totalR / trades.length).toFixed(2))
+      : 0,
+    maxDrawdownR: Number(maxDrawdown.toFixed(2)),
     trades
   };
 }
 
 export default {
-  async scheduled(event, env, ctx) {
-    await runAutomaticScan(env);
-  },
-
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
@@ -1047,7 +655,10 @@ export default {
       try {
         const symbol = url.searchParams.get("symbol");
         const tf = url.searchParams.get("tf") || "1H";
-        const bars = Math.max(Number(url.searchParams.get("bars") || 300), 230);
+        const bars = Math.min(
+          Math.max(Number(url.searchParams.get("bars") || 300), 230),
+          500
+        );
 
         if (!symbol) {
           return new Response(
@@ -1091,7 +702,10 @@ export default {
           url.searchParams.get("tf") || "1H"
         ).toUpperCase();
 
-        const bars = Math.max(Number(url.searchParams.get("bars") || 300), 230);
+        const bars = Math.min(
+          Math.max(Number(url.searchParams.get("bars") || 300), 230),
+          500
+        );
 
         if (!symbol) {
           return new Response(
@@ -1215,405 +829,3 @@ export default {
     return new Response("Not Found", { status: 404 });
   }
 };
-
-
-async function getActiveWatches(env) {
-  const result = await env.DB
-    .prepare(
-      `SELECT id, chat_id, symbol, timeframe, mode,
-              last_signal, last_signal_candle
-       FROM watches
-       WHERE active = 1
-       ORDER BY id`
-    )
-    .all();
-
-  return result.results || [];
-}
-
-async function saveWatch(env, chatId, symbol, timeframe, mode) {
-  const existing = await env.DB
-    .prepare(
-      `SELECT id
-       FROM watches
-       WHERE chat_id = ? AND symbol = ? AND timeframe = ?
-       LIMIT 1`
-    )
-    .bind(String(chatId), symbol, timeframe)
-    .first();
-
-  if (existing?.id) {
-    await env.DB
-      .prepare(
-        `UPDATE watches
-         SET active = 1, mode = ?
-         WHERE id = ?`
-      )
-      .bind(mode, existing.id)
-      .run();
-
-    return;
-  }
-
-  await env.DB
-    .prepare(
-      `INSERT INTO watches
-       (chat_id, symbol, timeframe, mode, active, created_at)
-       VALUES (?, ?, ?, ?, 1, ?)`
-    )
-    .bind(
-      String(chatId),
-      symbol,
-      timeframe,
-      mode,
-      Math.floor(Date.now() / 1000)
-    )
-    .run();
-}
-
-async function stopWatch(env, chatId, symbol) {
-  const result = await env.DB
-    .prepare(
-      `UPDATE watches
-       SET active = 0
-       WHERE chat_id = ? AND symbol = ? AND active = 1`
-    )
-    .bind(String(chatId), symbol)
-    .run();
-
-  return result.meta?.changes || 0;
-}
-
-async function getWatchList(env, chatId) {
-  const result = await env.DB
-    .prepare(
-      `SELECT symbol, timeframe, mode
-       FROM watches
-       WHERE chat_id = ? AND active = 1
-       ORDER BY symbol, timeframe`
-    )
-    .bind(String(chatId))
-    .all();
-
-  return result.results || [];
-}
-
-async function runAutomaticScan(env) {
-  const watches = await getActiveWatches(env);
-
-  for (const watch of watches) {
-    const symbol = watch.symbol;
-    const timeframe = watch.timeframe;
-    const chatId = watch.chat_id;
-
-    try {
-      const candles = await getCandles(symbol, timeframe);
-      const result = calculateSignal(candles, symbol, timeframe);
-
-      if (!result) {
-        continue;
-      }
-
-      // A pullback ending creates the opportunity to unlock
-      // a future signal from a new setup.
-      if (
-        watch.last_signal &&
-        result.pullback === "NONE"
-      ) {
-        await env.DB
-          .prepare(
-            `UPDATE watches
-             SET last_signal = NULL,
-                 last_signal_candle = NULL
-             WHERE id = ?`
-          )
-          .bind(watch.id)
-          .run();
-
-        continue;
-      }
-
-      if (!["BUY", "SELL"].includes(result.signal)) {
-        continue;
-      }
-
-      const signalCandle =
-        candles[candles.length - 1]?.time ?? null;
-
-      // Prevent the same setup from generating repeated alerts.
-      if (
-        watch.last_signal === result.signal &&
-        watch.last_signal_candle === signalCandle
-      ) {
-        continue;
-      }
-
-      if (watch.last_signal === result.signal) {
-        continue;
-      }
-
-      const text =
-        `🚨 TRADING SIGNAL\n\n` +
-        `Asset: ${symbol}\n` +
-        `Timeframe: ${timeframe}\n` +
-        `Signal: ${result.signal}\n` +
-        `Price: ${result.price}\n` +
-        `Entry: ${result.entry}\n` +
-        `Trend: ${result.trend}\n` +
-        `Pullback: ${result.pullback}\n` +
-        `Confirmation: ${result.confirmation}\n` +
-        `Structure: ${result.structure}`;
-
-      await sendTelegram(chatId, text, env);
-
-      await env.DB
-        .prepare(
-          `UPDATE watches
-           SET last_signal = ?,
-               last_signal_candle = ?
-           WHERE id = ?`
-        )
-        .bind(result.signal, signalCandle, watch.id)
-        .run();
-    } catch (error) {
-      console.error(
-        `Automatic scan failed for ${symbol} ${timeframe}: ${error.message}`
-      );
-    }
-  }
-}
-async function handleTelegram(update, env) {
-  const msg = update.message;
-
-  if (!msg?.chat?.id || !msg.text) return;
-
-  const chatId = msg.chat.id;
-  const text = msg.text.trim();
-
-  if (text === "/start" || text === "/help") {
-    await sendTelegram(chatId, `🤖 TRADING SIGNAL BOT
-
-Two modes:
-
-1️⃣ Automatic monitoring
-Send:
-GBPUSD
-BTCUSD
-AAPL
-
-2️⃣ On-demand signal
-Signal GBPUSD 5M
-Signal EURUSD 1H
-Signal BTCUSD 4H
-
-Timeframes:
-5M • 15M • 30M • 1H • 2H • 4H • 1D
-
-The bot will only issue a BUY or SELL when the strategy conditions are confirmed.`, env);
-    return;
-  }
-
-  const watchMatch = text.match(
-    /^watch\s+([A-Za-z0-9._/-]+)(?:\s+(5M|15M|30M|1H|2H|4H|1D))?$/i
-  );
-
-  if (watchMatch) {
-    const symbol = normalizeSymbol(watchMatch[1]);
-    const timeframe = (watchMatch[2] || "1H").toUpperCase();
-
-    try {
-      await saveWatch(env, chatId, symbol, timeframe, "WATCH");
-
-      await sendTelegram(
-        chatId,
-        `👁️ WATCH STARTED
-
-Asset: ${symbol}
-Timeframe: ${timeframe}
-
-The bot will monitor for a confirmed BUY or SELL setup and alert you automatically.`,
-        env
-      );
-    } catch (error) {
-      await sendTelegram(
-        chatId,
-        `❌ Watch error:
-${error.message}`,
-        env
-      );
-    }
-
-    return;
-  }
-
-  const stopMatch = text.match(
-    /^stop\s+([A-Za-z0-9._/-]+)$/i
-  );
-
-  if (stopMatch) {
-    const symbol = normalizeSymbol(stopMatch[1]);
-
-    try {
-      const changes = await stopWatch(env, chatId, symbol);
-
-      await sendTelegram(
-        chatId,
-        changes
-          ? `🛑 WATCH STOPPED\n\nAsset: ${symbol}`
-          : `ℹ️ No active watch found for ${symbol}.`,
-        env
-      );
-    } catch (error) {
-      await sendTelegram(
-        chatId,
-        `❌ Stop error:
-${error.message}`,
-        env
-      );
-    }
-
-    return;
-  }
-
-  if (/^watchlist$/i.test(text)) {
-    try {
-      const watches = await getWatchList(env, chatId);
-
-      if (!watches.length) {
-        await sendTelegram(
-          chatId,
-          "📋 WATCHLIST\n\nNo active watches.",
-          env
-        );
-        return;
-      }
-
-      const lines = watches.map(
-        (watch, index) =>
-          `${index + 1}. ${watch.symbol} — ${watch.timeframe}`
-      );
-
-      await sendTelegram(
-        chatId,
-        `📋 WATCHLIST\n\n${lines.join("\n")}`,
-        env
-      );
-    } catch (error) {
-      await sendTelegram(
-        chatId,
-        `❌ Watchlist error:
-${error.message}`,
-        env
-      );
-    }
-
-    return;
-  }
-
-  const signalMatch = text.match(
-    /^\/?(?:signal|analyze)\s+([A-Za-z0-9._/-]+)\s+(5M|15M|30M|1H|2H|4H|1D)$/i
-  );
-
-  if (signalMatch) {
-    const symbol = normalizeSymbol(signalMatch[1]);
-    const timeframe = signalMatch[2].toUpperCase();
-
-    try {
-      await saveWatch(env, chatId, symbol, timeframe, "SIGNAL");
-      const candles = await getCandles(symbol, timeframe);
-      const result = calculateSignal(candles, symbol, timeframe);
-
-      let reply = `📊 ${symbol} — ${timeframe}
-
-Signal: ${result.signal}
-Price: ${result.price}
-Trend: ${result.trend}
-Pullback: ${result.pullback}
-Pullback Direction: ${result.pullbackDirection ?? "N/A"}
-Confirmation: ${result.confirmation}
-RSI: ${Number.isFinite(result.rsi) ? result.rsi.toFixed(2) : "N/A"}
-ATR: ${Number.isFinite(result.atr) ? result.atr : "N/A"}
-Structure: ${result.structure}`;
-
-      if (result.signal === "BUY" || result.signal === "SELL") {
-        reply += `
-
-Entry: ${result.entry}
-Entry: ${result.entry}`;
-      }
-
-      await sendTelegram(chatId, reply, env);
-    } catch (error) {
-      await sendTelegram(
-        chatId,
-        `❌ Analysis error:
-${error.message}`,
-        env
-      );
-    }
-
-    return;
-  }
-
-  const symbol = normalizeSymbol(text);
-
-  if (isAssetSymbol(symbol)) {
-    await sendTelegram(
-      chatId,
-      `👁️ MONITORING STARTED
-
-Asset: ${symbol}
-
-The bot will watch for:
-• Trend confirmation
-• Pullback
-• Pullback completion
-• Momentum confirmation
-• Entry trigger
-
-You will only receive a message when a valid BUY or SELL setup is triggered.`,
-      env
-    );
-    return;
-  }
-
-  await sendTelegram(
-    chatId,
-    `Use:
-
-GBPUSD
-BTCUSD
-AAPL
-
-or:
-
-Signal GBPUSD 5M
-Signal EURUSD 1H
-Signal BTCUSD 4H`,
-    env
-  );
-}
-
-function isAssetSymbol(symbol) {
-  return /^[A-Z0-9._-]{3,15}$/.test(symbol);
-}
-
-async function sendTelegram(chatId, text, env) {
-  const response = await fetch(
-    `${TELEGRAM_API}/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text
-      })
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Telegram ${response.status}`);
-  }
-}

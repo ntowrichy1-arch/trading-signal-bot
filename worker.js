@@ -434,7 +434,7 @@ function calculateSignal(candles, symbol, timeframe) {
   if (trend === "BULLISH") {
     let pullbackStarted = false;
 
-    for (let i = aoValues.length - 1; i > 0; i--) {
+    for (let i = aoValues.length - 2; i > 0; i--) {
       const ao = aoValues[i];
       const prevAo = aoValues[i - 1];
 
@@ -470,7 +470,7 @@ function calculateSignal(candles, symbol, timeframe) {
   if (trend === "BEARISH") {
     let pullbackStarted = false;
 
-    for (let i = aoValues.length - 1; i > 0; i--) {
+    for (let i = aoValues.length - 2; i > 0; i--) {
       const ao = aoValues[i];
       const prevAo = aoValues[i - 1];
 

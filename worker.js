@@ -559,14 +559,8 @@ async function runBacktest(candles, tf, maxBars = 300) {
     if (setupLocked) continue;
 
     const entry = result.entry;
-    const sl = result.stopLoss;
-    const tp = result.takeProfit;
 
-    if (
-      !Number.isFinite(entry) ||
-      !Number.isFinite(sl) ||
-      !Number.isFinite(tp)
-    ) continue;
+    if (!Number.isFinite(entry)) continue;
 
     const risk = Math.abs(entry - sl);
     if (!risk) continue;

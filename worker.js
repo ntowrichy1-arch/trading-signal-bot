@@ -550,10 +550,31 @@ async function runBacktest(candles, tf, maxBars = 300) {
 
     if (setupLocked) continue;
 
+    const entryIndex = i;
+    const movement = {};
+
+    for (const bars of [1, 3, 5, 10]) {
+      const futureIndex = entryIndex + bars;
+
+      if (futureIndex < data.length) {
+        const futurePrice = data[futureIndex].close;
+        const move = result.signal === "BUY"
+          ? futurePrice - result.entry
+          : result.entry - futurePrice;
+
+        movement[`bars${bars}`] = {
+          price: futurePrice,
+          favorableMove: move,
+          favorable: move > 0
+        };
+      }
+    }
+
     trades.push({
       signal: result.signal,
       entry: result.entry,
-      signalTime: history[history.length - 1].time
+      signalTime: history[history.length - 1].time,
+      movement
     });
 
     setupLocked = true;

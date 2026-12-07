@@ -345,6 +345,34 @@ function findResistance(candles, price) {
   return Math.min(...levels);
 }
 
+function awesomeOscillator(candles) {
+  const medianPrices = candles.map(c => (c.high + c.low) / 2);
+  const fastPeriod = 5;
+  const slowPeriod = 34;
+
+  const ao = [];
+
+  for (let i = slowPeriod - 1; i < medianPrices.length; i++) {
+    let fastSum = 0;
+    let slowSum = 0;
+
+    for (let j = i - fastPeriod + 1; j <= i; j++) {
+      fastSum += medianPrices[j];
+    }
+
+    for (let j = i - slowPeriod + 1; j <= i; j++) {
+      slowSum += medianPrices[j];
+    }
+
+    ao.push(
+      (fastSum / fastPeriod) -
+      (slowSum / slowPeriod)
+    );
+  }
+
+  return ao;
+}
+
 function calculateSignal(candles, symbol, timeframe) {
   if (!candles || candles.length < 220) {
     return {

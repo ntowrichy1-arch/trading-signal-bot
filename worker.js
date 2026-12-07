@@ -793,76 +793,79 @@ function calculateSignal(candles, symbol, timeframe) {
     trend = "BEARISH";
   }
 
-  const recent = candles.slice(-8);
-  const pullbackStructure = detectPullbackStructure(
-    candles,
-    trend,
-    8
-  );
-
-  const pullbackLow =
-    pullbackStructure?.low ??
-    Math.min(...recent.slice(0, -1).map(c => c.low));
-
-  const pullbackHigh =
-    pullbackStructure?.high ??
-    Math.max(...recent.slice(0, -1).map(c => c.high));
-
-  let pullback = "NONE";
-  let pullbackDirection = null;
-
-  if (pullbackStructure?.active) {
-    pullback = "ACTIVE";
-    pullbackDirection = pullbackStructure.direction;
-  }
-
   const current = candles[candles.length - 1];
   const previous = candles[candles.length - 2];
-
-  const body = Math.abs(current.close - current.open);
-  const range = Math.max(
-    current.high - current.low,
-    0.00000001
-  );
-
-  const bodyRatio = body / range;
 
   const aoValues = awesomeOscillator(candles);
   const currentAo = aoValues[aoValues.length - 1];
   const previousAo = aoValues[aoValues.length - 2];
-  const beforePreviousAo = aoValues[aoValues.length - 3];
 
   let signal = "NO SIGNAL";
+  let pullback = "NONE";
+  let pullbackDirection = null;
   let confirmation = "Pullback has not confirmed its end.";
 
-  if (trend === "BULLISH" && pullback === "ACTIVE") {
-    const breakout = current.close > pullbackHigh;
-    const ema13Confirmation = current.close > e13;
+  let pullbackStarted = false;
 
-    const momentum =
-      current.close > current.open &&
-      bodyRatio >= 0.45;
+  for (let i = aoValues.length - 2; i > 0; i--) {
+    const ao = aoValues[i];
+    const prevAo = aoValues[i - 1];
 
-    if (breakout && ema13Confirmation && momentum) {
-      signal = "BUY";
-      confirmation =
-        "Bullish pullback ended with structure break and momentum confirmation.";
+    if (trend === "BULLISH") {
+      if (prevAo >= 0 && ao < 0) {
+        pullbackStarted = true;
+        break;
+      }
+
+      if (prevAo <= 0 && ao > 0) {
+        break;
+      }
+    }
+
+    if (trend === "BEARISH") {
+      if (prevAo <= 0 && ao > 0) {
+        pullbackStarted = true;
+        break;
+      }
+
+      if (prevAo >= 0 && ao < 0) {
+        break;
+      }
     }
   }
 
-  if (trend === "BEARISH" && pullback === "ACTIVE") {
-    const breakout = current.close < pullbackLow;
-    const ema13Confirmation = current.close < e13;
+  if (pullbackStarted) {
+    pullback = "ACTIVE";
+    pullbackDirection =
+      trend === "BULLISH" ? "BEARISH" : "BULLISH";
+  }
 
-    const momentum =
-      current.close < current.open &&
-      bodyRatio >= 0.45;
+  if (
+    trend === "BULLISH" &&
+    pullbackStarted &&
+    previousAo <= 0 &&
+    currentAo > 0 &&
+    current.close > e13
+  ) {
+    signal = "BUY";
+    pullback = "ENDED";
+    pullbackDirection = "BEARISH";
+    confirmation =
+      "Bearish pullback ended as AO crossed back above zero and price reclaimed EMA13.";
+  }
 
-    if (breakout && ema13Confirmation && momentum) {
-      signal = "SELL";
-      confirmation =
-        "Bearish pullback ended with structure break and momentum confirmation.";
-    }
+  if (
+    trend === "BEARISH" &&
+    pullbackStarted &&
+    previousAo >= 0 &&
+    currentAo < 0 &&
+    current.close < e13
+  ) {
+    signal = "SELL";
+    pullback = "ENDED";
+    pullbackDirection = "BULLISH";
+    confirmation =
+      "Bullish pullback ended as AO crossed back below zero and price fell below EMA13.";
   }
 
   if (signal === "NO SIGNAL") {

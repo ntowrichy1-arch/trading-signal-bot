@@ -533,20 +533,13 @@ async function runBacktest(candles, tf, maxBars = 300) {
   }
 
   let setupLocked = false;
-  let inTrade = false;
-  let trade = null;
 
-  for (let i = 220; i < data.length - 2; i++) {
-    if (inTrade) continue;
-
+  for (let i = 220; i < data.length; i++) {
     const history = data.slice(0, i + 1);
     const result = calculateSignal(history, "BACKTEST", tf);
 
-    if (!result) {
-      continue;
-    }
+    if (!result) continue;
 
-    // A completed pullback unlocks the system for a future setup.
     if (setupLocked && result.pullback === "NONE") {
       setupLocked = false;
     }
@@ -555,117 +548,28 @@ async function runBacktest(candles, tf, maxBars = 300) {
       continue;
     }
 
-    // Wait for a fresh pullback before allowing another signal.
     if (setupLocked) continue;
-
-    const entry = result.entry;
-
-    if (!Number.isFinite(entry)) continue;
-
-    const risk = Math.abs(entry - sl);
-    if (!risk) continue;
-
-    setupLocked = true;
-    inTrade = true;
-
-    let outcome = "OPEN";
-    let exitPrice = null;
-    let rMultiple = null;
-    let exitTime = null;
-
-    for (let j = i + 1; j < data.length; j++) {
-      const c = data[j];
-
-      if (result.signal === "BUY") {
-        const hitSL = c.low <= sl;
-        const hitTP = c.high >= tp;
-
-        // Conservative assumption if both are touched in one candle.
-        if (hitSL) {
-          outcome = "LOSS";
-          exitPrice = sl;
-          rMultiple = -1;
-          exitTime = c.time;
-          break;
-        }
-
-        if (hitTP) {
-          outcome = "WIN";
-          exitPrice = tp;
-          rMultiple = Math.abs(tp - entry) / risk;
-          exitTime = c.time;
-          break;
-        }
-      } else {
-        const hitSL = c.high >= sl;
-        const hitTP = c.low <= tp;
-
-        if (hitSL) {
-          outcome = "LOSS";
-          exitPrice = sl;
-          rMultiple = -1;
-          exitTime = c.time;
-          break;
-        }
-
-        if (hitTP) {
-          outcome = "WIN";
-          exitPrice = tp;
-          rMultiple = Math.abs(entry - tp) / risk;
-          exitTime = c.time;
-          break;
-        }
-      }
-    }
-
-    if (outcome === "OPEN") {
-      inTrade = false;
-      continue;
-    }
 
     trades.push({
       signal: result.signal,
-      entry,
-      stopLoss: sl,
-      takeProfit: tp,
-      outcome,
-      rMultiple: Number(rMultiple.toFixed(2)),
-      signalTime: data[i].time,
-      exitTime
+      entry: result.entry,
+      signalTime: history[history.length - 1].time
     });
 
-    inTrade = false;
+    setupLocked = true;
   }
 
-  const wins = trades.filter(t => t.outcome === "WIN").length;
-  const losses = trades.filter(t => t.outcome === "LOSS").length;
-  const totalR = trades.reduce((sum, t) => sum + t.rMultiple, 0);
-  const winRate = trades.length
-    ? (wins / trades.length) * 100
-    : 0;
-
-  let equity = 0;
-  let peak = 0;
-  let maxDrawdown = 0;
-
-  for (const t of trades) {
-    equity += t.rMultiple;
-    peak = Math.max(peak, equity);
-    maxDrawdown = Math.max(maxDrawdown, peak - equity);
-  }
+  const buys = trades.filter(t => t.signal === "BUY").length;
+  const sells = trades.filter(t => t.signal === "SELL").length;
 
   return {
+    symbol: "BACKTEST",
+    timeframe: tf,
     candlesTested: data.length,
     trades: trades.length,
-    wins,
-    losses,
-    winRate: Number(winRate.toFixed(2)),
-    totalR: Number(totalR.toFixed(2)),
-    averageR: trades.length
-      ? Number((totalR / trades.length).toFixed(2))
-      : 0,
-    maxDrawdownR: Number(maxDrawdown.toFixed(2)),
-    trades
+    buys,
+    sells,
+    signals: trades
   };
 }
 

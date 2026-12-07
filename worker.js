@@ -794,7 +794,6 @@ function calculateSignal(candles, symbol, timeframe) {
   }
 
   const current = candles[candles.length - 1];
-  const previous = candles[candles.length - 2];
 
   const aoValues = awesomeOscillator(candles);
   const currentAo = aoValues[aoValues.length - 1];
@@ -882,8 +881,6 @@ function calculateSignal(candles, symbol, timeframe) {
       atr: currentAtr,
       entry: null,
       stopLoss: null,
-      pullbackHigh,
-      pullbackLow,
       structure
     };
   }
@@ -902,8 +899,6 @@ function calculateSignal(candles, symbol, timeframe) {
     rsi: currentRsi,
     atr: currentAtr,
     entry,
-    pullbackHigh,
-    pullbackLow,
     structure
   };
 }

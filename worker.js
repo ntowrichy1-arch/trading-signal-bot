@@ -144,21 +144,22 @@ function calculateRSI1(candles) {
     return values;
   }
 
+  let previousRsi = 50;
+
   for (let i = 1; i < candles.length; i++) {
     const change = candles[i].close - candles[i - 1].close;
 
     if (change > 0) {
-      values.push(100);
+      previousRsi = 100;
     } else if (change < 0) {
-      values.push(0);
-    } else {
-      values.push(50);
+      previousRsi = 0;
     }
+
+    values.push(previousRsi);
   }
 
   return values;
 }
-
 function calculateSignal(candles, symbol, timeframe) {
   if (!candles || candles.length < 3) {
     return {

@@ -723,6 +723,40 @@ export default {
       );
     }
 
+    if (url.pathname === "/debug") {
+      try {
+        const symbol = normalizeSymbol(
+          url.searchParams.get("symbol") || "GBPUSD"
+        );
+
+        const tf = (
+          url.searchParams.get("tf") || "1H"
+        ).toUpperCase();
+
+        const candles = await getCandles(symbol, tf);
+        const last = candles.slice(-5);
+
+        return new Response(
+          JSON.stringify(last),
+          {
+            headers: {
+              "Content-Type": "application/json"
+            }
+          }
+        );
+      } catch (error) {
+        return new Response(
+          JSON.stringify({ error: error.message }),
+          {
+            status: 500,
+            headers: {
+              "Content-Type": "application/json"
+            }
+          }
+        );
+      }
+    }
+
     if (url.pathname === "/signal") {
       try {
         const symbol = normalizeSymbol(

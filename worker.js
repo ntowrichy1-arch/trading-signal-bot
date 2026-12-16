@@ -131,10 +131,13 @@ async function getCandles(symbol, timeframe) {
   }
 
   if (tf === "4H") {
-    return resampleCandles(candles, 4);
+    const completed = resampleCandles(candles, 4);
+    return completed.slice(0, -1);
   }
 
-  return candles;
+  // Ignore the currently forming candle.
+  // Strategy calculations use completed candles only.
+  return candles.slice(0, -1);
 }
 
 function calculateEMA(candles, period = 10) {

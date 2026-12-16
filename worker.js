@@ -293,6 +293,16 @@ function calculateSignal(candles, symbol, timeframe) {
 
 async function ensureDatabase(env) {
   await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS market_data (
+      symbol TEXT NOT NULL,
+      timeframe TEXT NOT NULL,
+      candles TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY(symbol, timeframe)
+    )
+  `).run();
+
+  await env.DB.prepare(`
     CREATE TABLE IF NOT EXISTS watches (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       chat_id TEXT NOT NULL,
@@ -304,6 +314,48 @@ async function ensureDatabase(env) {
       UNIQUE(chat_id, symbol, timeframe)
     )
   `).run();
+}
+
+async function saveMT5Candles(env, symbol, timeframe, candles) {
+  if (
+    !symbol ||
+    !timeframe ||
+    !Array.isArray(candles) ||
+    candles.length < 70
+  ) {
+    throw new Error("Invalid MT5 candle data.");
+  }
+
+  await env.DB.prepare(`
+    INSERT INTO market_data
+      (symbol, timeframe, candles, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(symbol, timeframe)
+    DO UPDATE SET
+      candles = excluded.candles,
+      updated_at = excluded.updated_at
+  `).bind(
+    symbol,
+    timeframe,
+    JSON.stringify(candles),
+    Math.floor(Date.now() / 1000)
+  ).run();
+}
+
+async function getMT5Candles(env, symbol, timeframe) {
+  const row = await env.DB.prepare(
+    "SELECT candles FROM market_data WHERE symbol = ? AND timeframe = ?"
+  ).bind(symbol, timeframe).first();
+
+  if (!row?.candles) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(row.candles);
+  } catch {
+    return null;
+  }
 }
 
 async function sendTelegram(env, chatId, text) {
@@ -721,6 +773,54 @@ export default {
       return new Response(
         "RSI Alert Bot is running."
       );
+    }
+
+    if (
+      url.pathname === "/mt5" &&
+      request.method === "POST"
+    ) {
+      try {
+        const body = await request.json();
+
+        const symbol = normalizeSymbol(body.symbol);
+        const timeframe = String(
+          body.timeframe || ""
+        ).toUpperCase();
+
+        await saveMT5Candles(
+          env,
+          symbol,
+          timeframe,
+          body.candles
+        );
+
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            symbol,
+            timeframe,
+            candles: body.candles.length
+          }),
+          {
+            headers: {
+              "Content-Type": "application/json"
+            }
+          }
+        );
+      } catch (error) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: error.message
+          }),
+          {
+            status: 400,
+            headers: {
+              "Content-Type": "application/json"
+            }
+          }
+        );
+      }
     }
 
     if (url.pathname === "/debug") {

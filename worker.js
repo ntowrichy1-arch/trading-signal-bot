@@ -137,65 +137,139 @@ async function getCandles(symbol, timeframe) {
   return candles;
 }
 
-function calculateRSI1(candles) {
-  const values = [];
+function calculateEMA(candles, period = 10) {
+  if (!candles || candles.length < period) return null;
 
-  if (!candles || candles.length < 2) {
-    return values;
+  const closes = candles.map(c => c.close);
+  let ema = closes
+    .slice(0, period)
+    .reduce((sum, value) => sum + value, 0) / period;
+
+  const multiplier = 2 / (period + 1);
+
+  for (let i = period; i < closes.length; i++) {
+    ema =
+      ((closes[i] - ema) * multiplier) +
+      ema;
   }
 
-  let previousRsi = 50;
-
-  for (let i = 1; i < candles.length; i++) {
-    const change = candles[i].close - candles[i - 1].close;
-
-    if (change > 0) {
-      previousRsi = 100;
-    } else if (change < 0) {
-      previousRsi = 0;
-    }
-
-    values.push(previousRsi);
-  }
-
-  return values;
+  return ema;
 }
-function calculateSignal(candles, symbol, timeframe) {
+
+function calculateEnvelope(candles, period = 70, deviation = 0.900) {
+  if (!candles || candles.length < period) {
+    return null;
+  }
+
+  const closes = candles
+    .slice(-period)
+    .map(c => c.close);
+
+  const middle =
+    closes.reduce((sum, value) => sum + value, 0) /
+    period;
+
+  const percentage = deviation / 100;
+
+  return {
+    middle,
+    upper: middle * (1 + percentage),
+    lower: middle * (1 - percentage)
+  };
+}
+
+function calculateRSI1(candles) {
   if (!candles || candles.length < 3) {
+    return {
+      current: null,
+      previous: null
+    };
+  }
+
+  function rsiAt(index) {
+    const change =
+      candles[index].close -
+      candles[index - 1].close;
+
+    if (change > 0) return 100;
+    if (change < 0) return 0;
+
+    return 50;
+  }
+
+  return {
+    current: rsiAt(candles.length - 1),
+    previous: rsiAt(candles.length - 2)
+  };
+}
+
+function calculateSignal(candles, symbol, timeframe) {
+  if (!candles || candles.length < 70) {
     return {
       symbol,
       timeframe,
       signal: "NO SIGNAL",
       rsi: null,
       previousRsi: null,
-      price: candles?.at(-1)?.close ?? null
+      ema10: null,
+      envelopeUpper: null,
+      envelopeMiddle: null,
+      envelopeLower: null,
+      price: candles?.at(-1)?.close ?? null,
+      message: "Not enough market data."
     };
   }
 
-  const rsiValues = calculateRSI1(candles);
-
-  const currentRsi = rsiValues.at(-1);
-  const previousRsi = rsiValues.at(-2);
   const price = candles.at(-1).close;
+
+  const ema10 = calculateEMA(candles, 10);
+  const envelope = calculateEnvelope(
+    candles,
+    70,
+    0.900
+  );
+
+  const rsi = calculateRSI1(candles);
+
+  const currentRsi = rsi.current;
+  const previousRsi = rsi.previous;
 
   let signal = "NO SIGNAL";
   let message =
-    "RSI(1) has not crossed an extreme level.";
+    "The three strategy conditions are not aligned.";
 
+  /*
+    SELL:
+    1. RSI(1) crosses UP through 90
+    2. Price is above the upper Envelope
+    3. Price is above EMA 10
+  */
   if (
     previousRsi < 90 &&
-    currentRsi >= 90
+    currentRsi >= 90 &&
+    price > envelope.upper &&
+    price > ema10
   ) {
-    signal = "RSI_90";
+    signal = "SELL";
     message =
-      "RSI(1) crossed UP through 90.";
-  } else if (
+      "RSI(1) crossed UP through 90, price is above the upper Envelope, and price is above EMA 10.";
+  }
+
+  /*
+    BUY:
+    1. RSI(1) crosses DOWN through 10
+    2. Price is below the lower Envelope
+    3. Price is below EMA 10
+  */
+  else if (
     previousRsi > 10 &&
-    currentRsi <= 10
+    currentRsi <= 10 &&
+    price < envelope.lower &&
+    price < ema10
   ) {
-    signal = "RSI_10";
+    signal = "BUY";
     message =
-      "RSI(1) crossed DOWN through 10.";
+      "RSI(1) crossed DOWN through 10, price is below the lower Envelope, and price is below EMA 10.";
   }
 
   return {
@@ -204,6 +278,10 @@ function calculateSignal(candles, symbol, timeframe) {
     signal,
     rsi: currentRsi,
     previousRsi,
+    ema10,
+    envelopeUpper: envelope.upper,
+    envelopeMiddle: envelope.middle,
+    envelopeLower: envelope.lower,
     price,
     message,
     candleTime: candles.at(-1).time
@@ -267,28 +345,36 @@ function formatPrice(price) {
 }
 
 function alertText(result) {
-  if (result.signal === "RSI_90") {
+  if (result.signal === "SELL") {
     return [
-      "🔴 RSI 90 LEVEL REACHED",
+      "🔴 SELL SIGNAL",
       "",
       `Asset: ${result.symbol}`,
       `Timeframe: ${result.timeframe}`,
-      `RSI(1): ${result.rsi}`,
       `Price: ${formatPrice(result.price)}`,
+      `EMA 10: ${formatPrice(result.ema10)}`,
+      `Envelope Upper: ${formatPrice(result.envelopeUpper)}`,
+      `RSI(1): ${result.rsi}`,
       "",
-      "RSI(1) crossed UP through 90."
+      "RSI(1) crossed UP through 90.",
+      "Price is above the upper Envelope.",
+      "Price is above EMA 10."
     ].join("\n");
   }
 
   return [
-    "🟢 RSI 10 LEVEL REACHED",
+    "🟢 BUY SIGNAL",
     "",
     `Asset: ${result.symbol}`,
     `Timeframe: ${result.timeframe}`,
-    `RSI(1): ${result.rsi}`,
     `Price: ${formatPrice(result.price)}`,
+    `EMA 10: ${formatPrice(result.ema10)}`,
+    `Envelope Lower: ${formatPrice(result.envelopeLower)}`,
+    `RSI(1): ${result.rsi}`,
     "",
-    "RSI(1) crossed DOWN through 10."
+    "RSI(1) crossed DOWN through 10.",
+    "Price is below the lower Envelope.",
+    "Price is below EMA 10."
   ].join("\n");
 }
 
@@ -314,11 +400,15 @@ async function handleTelegram(update, env) {
       env,
       chatId,
       [
-        "📊 RSI ALERT BOT",
+        "📊 3-INDICATOR SIGNAL BOT",
         "",
-        "RSI(1) alerts:",
-        "• Cross UP through 90",
-        "• Cross DOWN through 10",
+        "Strategy:",
+        "• EMA 10",
+        "• Envelopes 70 / 0.900%",
+        "• RSI(1) — 90 / 10",
+        "",
+        "SELL: RSI crosses UP 90 + price above upper Envelope + price above EMA 10",
+        "BUY: RSI crosses DOWN 10 + price below lower Envelope + price below EMA 10",
         "",
         "Commands:",
         "/watch GBPUSD 1H",
@@ -378,11 +468,12 @@ async function handleTelegram(update, env) {
         `Asset: ${symbol}`,
         `Timeframe: ${tf}`,
         "",
-        "Watching RSI(1):",
-        "• Cross UP through 90",
-        "• Cross DOWN through 10",
+        "Watching:",
+        "• EMA 10",
+        "• Envelopes 70 / 0.900%",
+        "• RSI(1) — 90 / 10",
         "",
-        "You will only receive a message when a new level crossing occurs."
+        "You will only receive a message when all strategy conditions align."
       ].join("\n")
     );
 
@@ -516,12 +607,15 @@ async function handleTelegram(update, env) {
         env,
         chatId,
         [
-          "📊 RSI(1) STATUS",
+          "📊 STRATEGY STATUS",
           "",
           `Asset: ${symbol}`,
           `Timeframe: ${tf}`,
           `RSI(1): ${result.rsi}`,
           `Previous RSI(1): ${result.previousRsi}`,
+          `EMA 10: ${formatPrice(result.ema10)}`,
+          `Envelope Upper: ${formatPrice(result.envelopeUpper)}`,
+          `Envelope Lower: ${formatPrice(result.envelopeLower)}`,
           `Price: ${formatPrice(result.price)}`,
           `Status: ${result.signal}`,
           "",
@@ -567,8 +661,8 @@ async function scanWatches(env) {
       );
 
       if (
-        signal.signal !== "RSI_90" &&
-        signal.signal !== "RSI_10"
+        signal.signal !== "BUY" &&
+        signal.signal !== "SELL"
       ) {
         continue;
       }

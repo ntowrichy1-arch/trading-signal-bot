@@ -811,28 +811,28 @@ export default {
     }
 
     if (url.pathname === "/admin-db-fix") {
-      try {
-        await env.DB.prepare(
-          "ALTER TABLE watches ADD COLUMN last_alert_candle INTEGER"
-        ).run();
+      const results = [];
 
-        await env.DB.prepare(
-          "ALTER TABLE watches ADD COLUMN last_signal TEXT"
-        ).run();
-
-        return new Response(
-          JSON.stringify({ ok: true, message: "D1 watches schema updated" }),
-          { headers: { "Content-Type": "application/json" } }
-        );
-      } catch (error) {
-        return new Response(
-          JSON.stringify({ ok: false, error: error.message }),
-          {
-            status: 500,
-            headers: { "Content-Type": "application/json" }
+      for (const sql of [
+        "ALTER TABLE watches ADD COLUMN last_alert_candle INTEGER",
+        "ALTER TABLE watches ADD COLUMN last_signal TEXT"
+      ]) {
+        try {
+          await env.DB.prepare(sql).run();
+          results.push({ sql, status: "added" });
+        } catch (error) {
+          if (error.message.includes("duplicate column name")) {
+            results.push({ sql, status: "already exists" });
+          } else {
+            results.push({ sql, status: "error", error: error.message });
           }
-        );
+        }
       }
+
+      return new Response(
+        JSON.stringify({ ok: true, results }),
+        { headers: { "Content-Type": "application/json" } }
+      );
     }
 
     if (url.pathname === "/") {

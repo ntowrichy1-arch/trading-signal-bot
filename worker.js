@@ -810,6 +810,31 @@ export default {
       return new Response("OK");
     }
 
+    if (url.pathname === "/admin-db-fix") {
+      try {
+        await env.DB.prepare(
+          "ALTER TABLE watches ADD COLUMN last_alert_candle INTEGER"
+        ).run();
+
+        await env.DB.prepare(
+          "ALTER TABLE watches ADD COLUMN last_signal TEXT"
+        ).run();
+
+        return new Response(
+          JSON.stringify({ ok: true, message: "D1 watches schema updated" }),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      } catch (error) {
+        return new Response(
+          JSON.stringify({ ok: false, error: error.message }),
+          {
+            status: 500,
+            headers: { "Content-Type": "application/json" }
+          }
+        );
+      }
+    }
+
     if (url.pathname === "/") {
       return new Response(
         "RSI Alert Bot is running."

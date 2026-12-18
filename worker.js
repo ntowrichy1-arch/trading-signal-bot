@@ -521,25 +521,33 @@ async function handleTelegram(update, env) {
         return;
       }
 
-      await env.DB.prepare(`
-        INSERT INTO watches
-          (
-            chat_id,
-            symbol,
-            timeframe,
-            last_alert_candle,
-            last_signal,
-            created_at
-          )
-        VALUES (?, ?, ?, NULL, NULL, ?)
-        ON CONFLICT(chat_id, symbol, timeframe)
-        DO NOTHING
-      `).bind(
+      const existingWatch = await env.DB.prepare(
+        "SELECT id FROM watches WHERE chat_id = ? AND symbol = ? AND timeframe = ? LIMIT 1"
+      ).bind(
         String(chatId),
         symbol,
-        tf,
-        Math.floor(Date.now() / 1000)
-      ).run();
+        tf
+      ).first();
+
+      if (!existingWatch) {
+        await env.DB.prepare(`
+          INSERT INTO watches
+            (
+              chat_id,
+              symbol,
+              timeframe,
+              last_alert_candle,
+              last_signal,
+              created_at
+            )
+          VALUES (?, ?, ?, NULL, NULL, ?)
+        `).bind(
+          String(chatId),
+          symbol,
+          tf,
+          Math.floor(Date.now() / 1000)
+        ).run();
+      }
 
       await sendTelegram(
         env,

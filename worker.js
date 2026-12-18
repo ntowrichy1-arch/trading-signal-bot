@@ -514,15 +514,14 @@ async function handleTelegram(update, env) {
       env,
       chatId,
       [
-        "📊 3-INDICATOR SIGNAL BOT",
+        "📊 SMIO ZERO-CROSS SIGNAL BOT",
         "",
         "Strategy:",
-        "• EMA 10",
-        "• Envelopes 70 / 0.900%",
-        "• RSI(1) — 90 / 10",
-        "",
-        "SELL: RSI crosses UP 90 + price above upper Envelope + price above EMA 10",
-        "BUY: RSI crosses DOWN 10 + price below lower Envelope + price below EMA 10",
+        "• SMIO 23 / 6 / 6",
+        "• BUY: SMIO crosses UP through zero",
+        "• SELL: SMIO crosses DOWN through zero",
+        "• Signals use completed candles only",
+        "• No EMA, RSI, Envelopes, candle patterns, SL or TP",
         "",
         "Commands:",
         "/watch GBPUSD 1H",
@@ -583,11 +582,14 @@ async function handleTelegram(update, env) {
         `Timeframe: ${tf}`,
         "",
         "Watching:",
-        "• EMA 10",
-        "• Envelopes 70 / 0.900%",
-        "• RSI(1) — 90 / 10",
+        "• SMIO 23 / 6 / 6",
+        "• Zero-line crossover",
+        "• Completed candles only",
         "",
-        "You will only receive a message when all strategy conditions align."
+        "BUY when SMIO crosses UP through zero.",
+        "SELL when SMIO crosses DOWN through zero.",
+        "",
+        "You will only receive alerts for valid BUY/SELL signals."
       ].join("\n")
     );
 

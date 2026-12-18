@@ -504,6 +504,14 @@ async function handleTelegram(update, env) {
   const parts = text.split(/\s+/);
   const command = (parts[0] || "").toLowerCase().split("@")[0];
 
+  if (command === "/watch") {
+    await sendTelegram(
+      env,
+      chatId,
+      `DEBUG WATCH: text=${JSON.stringify(text)} | command=${JSON.stringify(command)} | parts=${JSON.stringify(parts)}`
+    );
+  }
+
   await ensureDatabase(env);
 
   if (

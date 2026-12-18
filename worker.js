@@ -505,103 +505,75 @@ async function handleTelegram(update, env) {
   const command = (parts[0] || "").toLowerCase().split("@")[0];
 
   if (command === "/watch") {
-    await sendTelegram(
-      env,
-      chatId,
-      `DEBUG WATCH: text=${JSON.stringify(text)} | command=${JSON.stringify(command)} | parts=${JSON.stringify(parts)}`
-    );
-  }
+    try {
+      const symbol = normalizeSymbol(parts[1]);
+      const tf = String(parts[2] || "").toUpperCase();
 
-  await ensureDatabase(env);
+      if (
+        !symbol ||
+        !VALID_TIMEFRAMES.has(tf)
+      ) {
+        await sendTelegram(
+          env,
+          chatId,
+          "Usage: /watch GBPUSD 1H\\n\\nTimeframes: 5M 15M 30M 1H 2H 4H 1D"
+        );
+        return;
+      }
 
-  if (
-    command === "/start" ||
-    command === "/help"
-  ) {
-    await sendTelegram(
-      env,
-      chatId,
-      [
-        "📊 SMIO ZERO-CROSS SIGNAL BOT",
-        "",
-        "Strategy:",
-        "• SMIO 23 / 6 / 6",
-        "• BUY: SMIO crosses UP through zero",
-        "• SELL: SMIO crosses DOWN through zero",
-        "• Signals use completed candles only",
-        "• No EMA, RSI, Envelopes, candle patterns, SL or TP",
-        "",
-        "Commands:",
-        "/watch GBPUSD 1H",
-        "/watchlist",
-        "/stop GBPUSD 1H",
-        "/stop",
-        "/signal GBPUSD 1H"
-      ].join("\n")
-    );
+      await env.DB.prepare(`
+        INSERT INTO watches
+          (
+            chat_id,
+            symbol,
+            timeframe,
+            last_alert_candle,
+            last_signal,
+            created_at
+          )
+        VALUES (?, ?, ?, NULL, NULL, ?)
+        ON CONFLICT(chat_id, symbol, timeframe)
+        DO NOTHING
+      `).bind(
+        String(chatId),
+        symbol,
+        tf,
+        Math.floor(Date.now() / 1000)
+      ).run();
 
-    return;
-  }
-
-  if (command === "/watch") {
-    const symbol = normalizeSymbol(parts[1]);
-    const tf = String(parts[2] || "").toUpperCase();
-
-    if (
-      !symbol ||
-      !VALID_TIMEFRAMES.has(tf)
-    ) {
       await sendTelegram(
         env,
         chatId,
-        "Usage: /watch GBPUSD 1H\n\nTimeframes: 5M 15M 30M 1H 2H 4H 1D"
+        [
+          "👁️ MONITORING STARTED",
+          "",
+          `Asset: ${symbol}`,
+          `Timeframe: ${tf}`,
+          "",
+          "Watching:",
+          "• SMIO 23 / 6 / 6",
+          "• Zero-line crossover",
+          "• Completed candles only",
+          "",
+          "BUY when SMIO crosses UP through zero.",
+          "SELL when SMIO crosses DOWN through zero.",
+          "",
+          "You will only receive alerts for valid BUY/SELL signals."
+        ].join("\\n")
+      );
+
+      return;
+    } catch (error) {
+      console.error("WATCH ERROR:", error);
+
+      await sendTelegram(
+        env,
+        chatId,
+        `WATCH ERROR: ${error.message}`
       );
 
       return;
     }
-
-    await env.DB.prepare(`
-      INSERT INTO watches
-        (
-          chat_id,
-          symbol,
-          timeframe,
-          last_alert_candle,
-          last_signal,
-          created_at
-        )
-      VALUES (?, ?, ?, NULL, NULL, ?)
-      ON CONFLICT(chat_id, symbol, timeframe)
-      DO NOTHING
-    `).bind(
-      String(chatId),
-      symbol,
-      tf,
-      Math.floor(Date.now() / 1000)
-    ).run();
-
-    await sendTelegram(
-      env,
-      chatId,
-      [
-        "👁️ MONITORING STARTED",
-        "",
-        `Asset: ${symbol}`,
-        `Timeframe: ${tf}`,
-        "",
-        "Watching:",
-        "• SMIO 23 / 6 / 6",
-        "• Zero-line crossover",
-        "• Completed candles only",
-        "",
-        "BUY when SMIO crosses UP through zero.",
-        "SELL when SMIO crosses DOWN through zero.",
-        "",
-        "You will only receive alerts for valid BUY/SELL signals."
-      ].join("\n")
-    );
-
-    return;
   }
 
   if (command === "/watchlist") {

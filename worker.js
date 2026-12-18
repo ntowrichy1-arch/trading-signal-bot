@@ -10,13 +10,13 @@ const TIMEFRAMES = {
   "1D":  { interval: "1d", range: "1y" }
 };
 
+const VALID_TIMEFRAMES = new Set(Object.keys(TIMEFRAMES));
+
 const CRYPTO = new Set([
   "BTC", "ETH", "SOL", "XRP", "DOGE",
   "ADA", "BNB", "LTC", "BCH", "AVAX",
   "LINK", "DOT", "TRX", "MATIC", "SHIB"
 ]);
-
-const VALID_TIMEFRAMES = new Set(Object.keys(TIMEFRAMES));
 
 function normalizeSymbol(symbol) {
   return String(symbol || "")
@@ -30,13 +30,31 @@ function toYahooSymbol(symbol) {
   if (s.endsWith("USD")) {
     const base = s.slice(0, -3);
 
-    if (CRYPTO.has(base)) return `${base}-USD`;
-    if (base.length === 3) return `${s}=X`;
+    if (CRYPTO.has(base)) {
+      return `${base}-USD`;
+    }
+
+    if (base.length === 3) {
+      return `${s}=X`;
+    }
   }
 
-  if (s.length === 6) return `${s}=X`;
+  if (s.length === 6) {
+    return `${s}=X`;
+  }
 
   return s;
+}
+
+function formatPrice(price) {
+  if (!Number.isFinite(Number(price))) {
+    return "N/A";
+  }
+
+  return Number(price)
+    .toFixed(6)
+    .replace(/0+$/, "")
+    .replace(/\.$/, "");
 }
 
 function resampleCandles(candles, hours) {
@@ -56,11 +74,12 @@ function resampleCandles(candles, hours) {
         volume: candle.volume || 0
       });
     } else {
-      const b = buckets.get(bucket);
-      b.high = Math.max(b.high, candle.high);
-      b.low = Math.min(b.low, candle.low);
-      b.close = candle.close;
-      b.volume += candle.volume || 0;
+      const c = buckets.get(bucket);
+
+      c.high = Math.max(c.high, candle.high);
+      c.low = Math.min(c.low, candle.low);
+      c.close = candle.close;
+      c.volume += candle.volume || 0;
     }
   }
 
@@ -68,147 +87,137 @@ function resampleCandles(candles, hours) {
 }
 
 async function getCandles(symbol, timeframe) {
-  const tf = String(timeframe || "").toUpperCase();
-  const config = TIMEFRAMES[tf];
+  const config = TIMEFRAMES[timeframe];
 
   if (!config) {
-    throw new Error("Unsupported timeframe.");
+    throw new Error(`Unsupported timeframe: ${timeframe}`);
   }
 
   const yahooSymbol = toYahooSymbol(symbol);
 
   const url =
     `${YAHOO}/${encodeURIComponent(yahooSymbol)}` +
-    `?interval=${config.interval}` +
-    `&range=${config.range}` +
-    `&includePrePost=false` +
-    `&events=div%2Csplits`;
+    `?interval=${config.interval}&range=${config.range}`;
 
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0"
-    }
-  });
+  const response = await fetch(url);
 
   if (!response.ok) {
-    throw new Error(`Yahoo Finance error: ${response.status}`);
-  }
-
-  const data = await response.json();
-  const result = data.chart?.result?.[0];
-
-  if (!result?.timestamp?.length) {
     throw new Error(
-      `No market data returned for ${symbol} ${tf}`
+      `Yahoo HTTP ${response.status} for ${yahooSymbol}`
     );
   }
 
-  const quote = result.indicators.quote[0];
+  const data = await response.json();
+  const result = data?.chart?.result?.[0];
+
+  if (!result) {
+    throw new Error(`No Yahoo data for ${yahooSymbol}`);
+  }
+
+  const timestamps = result.timestamp || [];
+  const quote = result.indicators?.quote?.[0] || {};
+
   const candles = [];
 
-  for (let i = 0; i < result.timestamp.length; i++) {
+  for (let i = 0; i < timestamps.length; i++) {
+    const open = Number(quote.open?.[i]);
+    const high = Number(quote.high?.[i]);
+    const low = Number(quote.low?.[i]);
+    const close = Number(quote.close?.[i]);
+    const volume = Number(quote.volume?.[i] || 0);
+
     if (
-      quote.open[i] == null ||
-      quote.high[i] == null ||
-      quote.low[i] == null ||
-      quote.close[i] == null
+      Number.isFinite(open) &&
+      Number.isFinite(high) &&
+      Number.isFinite(low) &&
+      Number.isFinite(close)
     ) {
+      candles.push({
+        time: timestamps[i],
+        open,
+        high,
+        low,
+        close,
+        volume
+      });
+    }
+  }
+
+  let output = candles;
+
+  if (timeframe === "2H") {
+    output = resampleCandles(candles, 2);
+  }
+
+  if (timeframe === "4H") {
+    output = resampleCandles(candles, 4);
+  }
+
+  /*
+    Remove the currently forming candle.
+    Yahoo's last candle can still be incomplete.
+  */
+  const now = Math.floor(Date.now() / 1000);
+
+  const intervalSeconds = {
+    "5M": 300,
+    "15M": 900,
+    "30M": 1800,
+    "1H": 3600,
+    "2H": 7200,
+    "4H": 14400,
+    "1D": 86400
+  }[timeframe];
+
+  output = output.filter(
+    c => c.time + intervalSeconds <= now
+  );
+
+  return output;
+}
+
+function emaSeries(values, period) {
+  const result = new Array(values.length).fill(null);
+  const alpha = 2 / (period + 1);
+
+  let seed = [];
+  let ema = null;
+
+  for (let i = 0; i < values.length; i++) {
+    const value = Number(values[i]);
+
+    if (!Number.isFinite(value)) {
       continue;
     }
 
-    candles.push({
-      time: result.timestamp[i],
-      open: quote.open[i],
-      high: quote.high[i],
-      low: quote.low[i],
-      close: quote.close[i],
-      volume: quote.volume?.[i] ?? 0
-    });
+    if (ema === null) {
+      seed.push(value);
+
+      if (seed.length === period) {
+        ema = seed.reduce((a, b) => a + b, 0) / period;
+        result[i] = ema;
+      }
+    } else {
+      ema = alpha * value + (1 - alpha) * ema;
+      result[i] = ema;
+    }
   }
 
-  if (tf === "2H") {
-    return resampleCandles(candles, 2);
-  }
-
-  if (tf === "4H") {
-    const completed = resampleCandles(candles, 4);
-    return completed.slice(0, -1);
-  }
-
-  // Ignore the currently forming candle.
-  // Strategy calculations use completed candles only.
-  return candles.slice(0, -1);
+  return result;
 }
 
-function calculateEMA(candles, period = 10) {
-  if (!candles || candles.length < period) return null;
+/*
+  SMIO 23 / 6 / 6
 
-  const closes = candles.map(c => c.close);
-  let ema = closes
-    .slice(0, period)
-    .reduce((sum, value) => sum + value, 0) / period;
+  Long Length  = 23
+  Short Length = 6
+  Signal       = 6
 
-  const multiplier = 2 / (period + 1);
-
-  for (let i = period; i < closes.length; i++) {
-    ema =
-      ((closes[i] - ema) * multiplier) +
-      ema;
-  }
-
-  return ema;
-}
-
-function calculateEnvelope(candles, period = 70, deviation = 0.900) {
-  if (!candles || candles.length < period) {
-    return null;
-  }
-
-  const closes = candles
-    .slice(-period)
-    .map(c => c.close);
-
-  const middle =
-    closes.reduce((sum, value) => sum + value, 0) /
-    period;
-
-  const percentage = deviation / 100;
-
-  return {
-    middle,
-    upper: middle * (1 + percentage),
-    lower: middle * (1 - percentage)
-  };
-}
-
-function calculateRSI1(candles) {
-  if (!candles || candles.length < 3) {
-    return {
-      current: null,
-      previous: null
-    };
-  }
-
-  function rsiAt(index) {
-    const change =
-      candles[index].close -
-      candles[index - 1].close;
-
-    if (change > 0) return 100;
-    if (change < 0) return 0;
-
-    return 50;
-  }
-
-  return {
-    current: rsiAt(candles.length - 1),
-    previous: rsiAt(candles.length - 2)
-  };
-}
-
-
+  BUY  = SMIO crosses UP through zero
+  SELL = SMIO crosses DOWN through zero
+*/
 function calculateSignal(candles, symbol, timeframe) {
-  if (!Array.isArray(candles) || candles.length < 50) {
+  if (!Array.isArray(candles) || candles.length < 60) {
     return {
       symbol,
       timeframe,
@@ -216,8 +225,6 @@ function calculateSignal(candles, symbol, timeframe) {
       price: candles?.at(-1)?.close ?? null,
       smio: null,
       previousSmio: null,
-      smi: null,
-      signalLine: null,
       candleTime: candles?.at(-1)?.time ?? null,
       message: "Not enough candles for SMIO 23/6/6."
     };
@@ -225,37 +232,6 @@ function calculateSignal(candles, symbol, timeframe) {
 
   const closes = candles.map(c => Number(c.close));
 
-  function emaSeries(values, period) {
-    const result = new Array(values.length).fill(null);
-    const alpha = 2 / (period + 1);
-
-    let seed = [];
-    let ema = null;
-
-    for (let i = 0; i < values.length; i++) {
-      const value = Number(values[i]);
-
-      if (!Number.isFinite(value)) {
-        continue;
-      }
-
-      if (ema === null) {
-        seed.push(value);
-
-        if (seed.length === period) {
-          ema = seed.reduce((a, b) => a + b, 0) / period;
-          result[i] = ema;
-        }
-      } else {
-        ema = alpha * value + (1 - alpha) * ema;
-        result[i] = ema;
-      }
-    }
-
-    return result;
-  }
-
-  // SMIO 23 / 6 / 6
   const longLength = 23;
   const shortLength = 6;
   const signalLength = 6;
@@ -282,7 +258,10 @@ function calculateSignal(candles, symbol, timeframe) {
       doubleAbsChange[i] !== null &&
       Math.abs(doubleAbsChange[i]) > 1e-15
     ) {
-      smi[i] = 100 * doubleChange[i] / doubleAbsChange[i];
+      smi[i] =
+        100 *
+        doubleChange[i] /
+        doubleAbsChange[i];
     }
   }
 
@@ -291,8 +270,13 @@ function calculateSignal(candles, symbol, timeframe) {
   const smio = new Array(closes.length).fill(null);
 
   for (let i = 0; i < closes.length; i++) {
-    if (smi[i] !== null && signalLine[i] !== null) {
-      smio[i] = smi[i] - signalLine[i];
+    if (
+      smi[i] !== null &&
+      signalLine[i] !== null
+    ) {
+      smio[i] =
+        smi[i] -
+        signalLine[i];
     }
   }
 
@@ -312,8 +296,6 @@ function calculateSignal(candles, symbol, timeframe) {
       price,
       smio: currentSMIO,
       previousSmio: previousSMIO,
-      smi: smi.at(-1),
-      signalLine: signalLine.at(-1),
       candleTime,
       message: "SMIO is not ready."
     };
@@ -321,13 +303,15 @@ function calculateSignal(candles, symbol, timeframe) {
 
   let signal = "NO SIGNAL";
 
-  // BUY: SMIO crosses UP through zero
-  if (previousSMIO <= 0 && currentSMIO > 0) {
+  if (
+    previousSMIO <= 0 &&
+    currentSMIO > 0
+  ) {
     signal = "BUY";
-  }
-
-  // SELL: SMIO crosses DOWN through zero
-  else if (previousSMIO >= 0 && currentSMIO < 0) {
+  } else if (
+    previousSMIO >= 0 &&
+    currentSMIO < 0
+  ) {
     signal = "SELL";
   }
 
@@ -338,8 +322,6 @@ function calculateSignal(candles, symbol, timeframe) {
     price,
     smio: currentSMIO,
     previousSmio: previousSMIO,
-    smi: smi.at(-1),
-    signalLine: signalLine.at(-1),
     candleTime,
     message:
       signal === "BUY"
@@ -350,17 +332,67 @@ function calculateSignal(candles, symbol, timeframe) {
   };
 }
 
-async function ensureDatabase(env) {
-  await env.DB.prepare(`
-    CREATE TABLE IF NOT EXISTS market_data (
-      symbol TEXT NOT NULL,
-      timeframe TEXT NOT NULL,
-      candles TEXT NOT NULL,
-      updated_at INTEGER NOT NULL,
-      PRIMARY KEY(symbol, timeframe)
-    )
-  `).run();
+function alertText(result) {
+  if (result.signal === "BUY") {
+    return [
+      "🟢 BUY SIGNAL",
+      "",
+      `Asset: ${result.symbol}`,
+      `Timeframe: ${result.timeframe}`,
+      `Price: ${formatPrice(result.price)}`,
+      `SMIO 23/6/6: ${Number(result.smio).toFixed(4)}`,
+      "",
+      "SMIO crossed UP through zero.",
+      "",
+      "Entry: current price",
+      "No stop loss / take profit."
+    ].join("\n");
+  }
 
+  return [
+    "🔴 SELL SIGNAL",
+    "",
+    `Asset: ${result.symbol}`,
+    `Timeframe: ${result.timeframe}`,
+    `Price: ${formatPrice(result.price)}`,
+    `SMIO 23/6/6: ${Number(result.smio).toFixed(4)}`,
+    "",
+    "SMIO crossed DOWN through zero.",
+    "",
+    "Entry: current price",
+    "No stop loss / take profit."
+  ].join("\n");
+}
+
+async function sendTelegram(env, chatId, text) {
+  const token = env.TELEGRAM_BOT_TOKEN;
+
+  if (!token) {
+    throw new Error("TELEGRAM_BOT_TOKEN is not configured");
+  }
+
+  const response = await fetch(
+    `https://api.telegram.org/bot${token}/sendMessage`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text
+      })
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Telegram HTTP ${response.status}`
+    );
+  }
+}
+
+async function ensureDatabase(env) {
   await env.DB.prepare(`
     CREATE TABLE IF NOT EXISTS watches (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -375,372 +407,17 @@ async function ensureDatabase(env) {
   `).run();
 }
 
-async function saveMT5Candles(env, symbol, timeframe, candles) {
-  if (
-    !symbol ||
-    !timeframe ||
-    !Array.isArray(candles) ||
-    candles.length < 70
-  ) {
-    throw new Error("Invalid MT5 candle data.");
-  }
-
-  await env.DB.prepare(`
-    INSERT INTO market_data
-      (symbol, timeframe, candles, updated_at)
-    VALUES (?, ?, ?, ?)
-    ON CONFLICT(symbol, timeframe)
-    DO UPDATE SET
-      candles = excluded.candles,
-      updated_at = excluded.updated_at
-  `).bind(
-    symbol,
-    timeframe,
-    JSON.stringify(candles),
-    Math.floor(Date.now() / 1000)
-  ).run();
-}
-
-async function getMT5Candles(env, symbol, timeframe) {
-  const row = await env.DB.prepare(
-    "SELECT candles FROM market_data WHERE symbol = ? AND timeframe = ?"
-  ).bind(symbol, timeframe).first();
-
-  if (!row?.candles) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(row.candles);
-  } catch {
-    return null;
-  }
-}
-
-async function sendTelegram(env, chatId, text) {
-  if (!env.TELEGRAM_BOT_TOKEN) {
-    throw new Error(
-      "TELEGRAM_BOT_TOKEN secret is not configured."
-    );
-  }
-
-  const response = await fetch(
-    `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text
-      })
-    }
-  );
-
-  if (!response.ok) {
-    const body = await response.text();
-
-    throw new Error(
-      `Telegram error: ${response.status} ${body}`
-    );
-  }
-}
-
-function formatPrice(price) {
-  if (price == null) {
-    return "N/A";
-  }
-
-  return Number(price)
-    .toFixed(5)
-    .replace(/0+$/, "")
-    .replace(/\.$/, "");
-}
-
-function alertText(result) {
-  if (result.signal === "SELL") {
-    return [
-      "🔴 SELL SIGNAL",
-      "",
-      `Asset: ${result.symbol}`,
-      `Timeframe: ${result.timeframe}`,
-      `Price: ${formatPrice(result.price)}`,
-      `SMIO: ${Number(result.smio).toFixed(4)}`,
-      "",
-      "SMIO 23/6/6 crossed DOWN through zero."
-    ].join("\\n");
-  }
-
-  return [
-    "🟢 BUY SIGNAL",
-    "",
-    `Asset: ${result.symbol}`,
-    `Timeframe: ${result.timeframe}`,
-    `Price: ${formatPrice(result.price)}`,
-    `SMIO: ${Number(result.smio).toFixed(4)}`,
-    "",
-    "SMIO 23/6/6 crossed UP through zero."
-  ].join("\\n");
-}
-
-async function handleTelegram(update, env) {
-  const message = update?.message;
-  const chatId = message?.chat?.id;
-
-  if (!chatId) {
-    return;
-  }
-
-  const text = String(message.text || "").trim();
-  const parts = text.split(/\s+/);
-  const command = (parts[0] || "").toLowerCase().split("@")[0];
-
-  if (command === "/watch") {
-    try {
-      const symbol = normalizeSymbol(parts[1]);
-      const tf = String(parts[2] || "").toUpperCase();
-
-      if (
-        !symbol ||
-        !VALID_TIMEFRAMES.has(tf)
-      ) {
-        await sendTelegram(
-          env,
-          chatId,
-          `DEBUG VALIDATION: symbol=${JSON.stringify(symbol)} | tf=${JSON.stringify(tf)} | valid=${VALID_TIMEFRAMES.has(tf)} | keys=${JSON.stringify([...VALID_TIMEFRAMES])}`
-        );
-        return;
-      }
-
-      const existingWatch = await env.DB.prepare(
-        "SELECT id FROM watches WHERE chat_id = ? AND symbol = ? AND timeframe = ? LIMIT 1"
-      ).bind(
-        String(chatId),
-        symbol,
-        tf
-      ).first();
-
-      if (!existingWatch) {
-        await env.DB.prepare(`
-          INSERT INTO watches
-            (
-              chat_id,
-              symbol,
-              timeframe,
-              last_alert_candle,
-              last_signal,
-              created_at
-            )
-          VALUES (?, ?, ?, NULL, NULL, ?)
-        `).bind(
-          String(chatId),
-          symbol,
-          tf,
-          Math.floor(Date.now() / 1000)
-        ).run();
-      }
-
-      await sendTelegram(
-        env,
-        chatId,
-        [
-          "👁️ MONITORING STARTED",
-          "",
-          `Asset: ${symbol}`,
-          `Timeframe: ${tf}`,
-          "",
-          "Watching:",
-          "• SMIO 23 / 6 / 6",
-          "• Zero-line crossover",
-          "• Completed candles only",
-          "",
-          "BUY when SMIO crosses UP through zero.",
-          "SELL when SMIO crosses DOWN through zero.",
-          "",
-          "You will only receive alerts for valid BUY/SELL signals."
-        ].join("\\n")
-      );
-
-      return;
-    } catch (error) {
-      console.error("WATCH ERROR:", error);
-
-      await sendTelegram(
-        env,
-        chatId,
-        `WATCH ERROR: ${error.message}`
-      );
-
-      return;
-    }
-  }
-
-  if (command === "/watchlist") {
-    const result = await env.DB.prepare(
-      "SELECT symbol, timeframe FROM watches WHERE chat_id = ? ORDER BY symbol, timeframe"
-    ).bind(String(chatId)).all();
-
-    if (!result.results?.length) {
-      await sendTelegram(
-        env,
-        chatId,
-        "No active watches."
-      );
-
-      return;
-    }
-
-    const lines = result.results.map(
-      (w, i) =>
-        `${i + 1}. ${w.symbol} — ${w.timeframe}`
-    );
-
-    await sendTelegram(
-      env,
-      chatId,
-      "👁️ ACTIVE WATCHES\n\n" +
-      lines.join("\n")
-    );
-
-    return;
-  }
-
-  if (command === "/stop") {
-    if (!parts[1]) {
-      await env.DB.prepare(
-        "DELETE FROM watches WHERE chat_id = ?"
-      ).bind(String(chatId)).run();
-
-      await sendTelegram(
-        env,
-        chatId,
-        "🛑 ALL MONITORING STOPPED."
-      );
-
-      return;
-    }
-
-    const symbol = normalizeSymbol(parts[1]);
-    const tf = String(parts[2] || "").toUpperCase();
-
-    if (
-      tf &&
-      VALID_TIMEFRAMES.has(tf)
-    ) {
-      await env.DB.prepare(
-        "DELETE FROM watches WHERE chat_id = ? AND symbol = ? AND timeframe = ?"
-      ).bind(
-        String(chatId),
-        symbol,
-        tf
-      ).run();
-
-      await sendTelegram(
-        env,
-        chatId,
-        [
-          "🛑 MONITORING STOPPED",
-          "",
-          `Asset: ${symbol}`,
-          `Timeframe: ${tf}`
-        ].join("\n")
-      );
-    } else {
-      await env.DB.prepare(
-        "DELETE FROM watches WHERE chat_id = ? AND symbol = ?"
-      ).bind(
-        String(chatId),
-        symbol
-      ).run();
-
-      await sendTelegram(
-        env,
-        chatId,
-        [
-          "🛑 MONITORING STOPPED",
-          "",
-          `Asset: ${symbol}`
-        ].join("\n")
-      );
-    }
-
-    return;
-  }
-
-  if (command === "/signal") {
-    const symbol = normalizeSymbol(
-      parts[1] || "BTCUSD"
-    );
-
-    const tf = String(
-      parts[2] || "1H"
-    ).toUpperCase();
-
-    if (!VALID_TIMEFRAMES.has(tf)) {
-      await sendTelegram(
-        env,
-        chatId,
-        "Unsupported timeframe."
-      );
-
-      return;
-    }
-
-    try {
-      const candles = await getCandles(
-        symbol,
-        tf
-      );
-
-      const result = calculateSignal(
-        candles,
-        symbol,
-        tf
-      );
-
-      await sendTelegram(
-        env,
-        chatId,
-        [
-          "📊 STRATEGY STATUS",
-          "",
-          `Asset: ${symbol}`,
-          `Timeframe: ${tf}`,
-          `RSI(1): ${result.rsi}`,
-          `Previous RSI(1): ${result.previousRsi}`,
-          `EMA 10: ${formatPrice(result.ema10)}`,
-          `Envelope Upper: ${formatPrice(result.envelopeUpper)}`,
-          `Envelope Lower: ${formatPrice(result.envelopeLower)}`,
-          `Price: ${formatPrice(result.price)}`,
-          `Status: ${result.signal}`,
-          "",
-          result.message
-        ].join("\n")
-      );
-    } catch (error) {
-      await sendTelegram(
-        env,
-        chatId,
-        `❌ Error: ${error.message}`
-      );
-    }
-
-    return;
-  }
-
-  await sendTelegram(
-    env,
-    chatId,
-    "Unknown command. Use /start to see available commands."
-  );
-}
-
 async function scanWatches(env) {
-  await ensureDatabase(env);
-
   const result = await env.DB.prepare(
-    "SELECT id, chat_id, symbol, timeframe, last_alert_candle, last_signal FROM watches"
+    `SELECT
+       id,
+       chat_id,
+       symbol,
+       timeframe,
+       last_alert_candle,
+       last_signal
+     FROM watches
+     ORDER BY id`
   ).all();
 
   for (const watch of result.results || []) {
@@ -763,11 +440,11 @@ async function scanWatches(env) {
         continue;
       }
 
-      const candleTime = signal.candleTime;
-
       if (
-        watch.last_alert_candle === candleTime &&
-        watch.last_signal === signal.signal
+        watch.last_alert_candle ===
+          signal.candleTime &&
+        watch.last_signal ===
+          signal.signal
       ) {
         continue;
       }
@@ -778,18 +455,289 @@ async function scanWatches(env) {
         alertText(signal)
       );
 
-      await env.DB.prepare(
-        "UPDATE watches SET last_alert_candle = ?, last_signal = ? WHERE id = ?"
-      ).bind(
-        candleTime,
+      await env.DB.prepare(`
+        UPDATE watches
+        SET
+          last_alert_candle = ?,
+          last_signal = ?
+        WHERE id = ?
+      `).bind(
+        signal.candleTime,
         signal.signal,
         watch.id
       ).run();
+
     } catch (error) {
       console.error(
         `Watch error ${watch.symbol} ${watch.timeframe}: ${error.message}`
       );
     }
+  }
+}
+
+async function handleTelegram(update, env) {
+  const message = update?.message;
+
+  if (!message?.chat?.id) {
+    return;
+  }
+
+  const chatId = message.chat.id;
+  const text = String(message.text || "").trim();
+
+  if (!text) {
+    return;
+  }
+
+  const parts = text.split(/\s+/);
+  const command =
+    (parts[0] || "")
+      .toLowerCase()
+      .split("@")[0];
+
+  await ensureDatabase(env);
+
+  if (
+    command === "/start" ||
+    command === "/help"
+  ) {
+    await sendTelegram(
+      env,
+      chatId,
+      [
+        "📊 SMIO ZERO-CROSS SIGNAL BOT",
+        "",
+        "Strategy:",
+        "• SMIO 23 / 6 / 6",
+        "• BUY = SMIO crosses UP through zero",
+        "• SELL = SMIO crosses DOWN through zero",
+        "• Completed candles only",
+        "",
+        "No EMA",
+        "No RSI",
+        "No Envelopes",
+        "No AO",
+        "No candle patterns",
+        "No stop loss",
+        "No take profit",
+        "",
+        "Commands:",
+        "/watch EURUSD 15M",
+        "/watchlist",
+        "/stop EURUSD 15M",
+        "/stop",
+        "/signal EURUSD 15M"
+      ].join("\n")
+    );
+
+    return;
+  }
+
+  if (command === "/watch") {
+    const symbol = normalizeSymbol(parts[1]);
+    const timeframe =
+      String(parts[2] || "").toUpperCase();
+
+    if (
+      !symbol ||
+      !VALID_TIMEFRAMES.has(timeframe)
+    ) {
+      await sendTelegram(
+        env,
+        chatId,
+        "Usage: /watch EURUSD 15M\n\nTimeframes: 5M 15M 30M 1H 2H 4H 1D"
+      );
+
+      return;
+    }
+
+    await env.DB.prepare(`
+      INSERT OR IGNORE INTO watches
+        (
+          chat_id,
+          symbol,
+          timeframe,
+          last_alert_candle,
+          last_signal,
+          created_at
+        )
+      VALUES (?, ?, ?, NULL, NULL, ?)
+    `).bind(
+      String(chatId),
+      symbol,
+      timeframe,
+      Math.floor(Date.now() / 1000)
+    ).run();
+
+    await sendTelegram(
+      env,
+      chatId,
+      [
+        "👁️ MONITORING STARTED",
+        "",
+        `Asset: ${symbol}`,
+        `Timeframe: ${timeframe}`,
+        "",
+        "Strategy:",
+        "SMIO 23 / 6 / 6",
+        "",
+        "BUY = SMIO crosses UP through zero",
+        "SELL = SMIO crosses DOWN through zero",
+        "",
+        "Completed candles only.",
+        "Only BUY/SELL alerts will be sent."
+      ].join("\n")
+    );
+
+    return;
+  }
+
+  if (command === "/watchlist") {
+    const result = await env.DB.prepare(`
+      SELECT symbol, timeframe
+      FROM watches
+      WHERE chat_id = ?
+      ORDER BY symbol, timeframe
+    `).bind(String(chatId)).all();
+
+    if (!result.results?.length) {
+      await sendTelegram(
+        env,
+        chatId,
+        "No active watches."
+      );
+
+      return;
+    }
+
+    const lines = [
+      "👁️ ACTIVE WATCHES",
+      ""
+    ];
+
+    result.results.forEach((watch, index) => {
+      lines.push(
+        `${index + 1}. ${watch.symbol} — ${watch.timeframe}`
+      );
+    });
+
+    await sendTelegram(
+      env,
+      chatId,
+      lines.join("\n")
+    );
+
+    return;
+  }
+
+  if (command === "/stop") {
+    const symbol = normalizeSymbol(parts[1]);
+    const timeframe =
+      String(parts[2] || "").toUpperCase();
+
+    if (symbol && timeframe) {
+      await env.DB.prepare(`
+        DELETE FROM watches
+        WHERE chat_id = ?
+          AND symbol = ?
+          AND timeframe = ?
+      `).bind(
+        String(chatId),
+        symbol,
+        timeframe
+      ).run();
+
+      await sendTelegram(
+        env,
+        chatId,
+        `🛑 STOPPED\n\n${symbol} — ${timeframe}`
+      );
+
+      return;
+    }
+
+    await env.DB.prepare(
+      "DELETE FROM watches WHERE chat_id = ?"
+    ).bind(String(chatId)).run();
+
+    await sendTelegram(
+      env,
+      chatId,
+      "🛑 All monitoring stopped."
+    );
+
+    return;
+  }
+
+  if (command === "/signal") {
+    const symbol = normalizeSymbol(parts[1]);
+    const timeframe =
+      String(parts[2] || "").toUpperCase();
+
+    if (
+      !symbol ||
+      !VALID_TIMEFRAMES.has(timeframe)
+    ) {
+      await sendTelegram(
+        env,
+        chatId,
+        "Usage: /signal EURUSD 15M\n\nTimeframes: 5M 15M 30M 1H 2H 4H 1D"
+      );
+
+      return;
+    }
+
+    try {
+      const candles = await getCandles(
+        symbol,
+        timeframe
+      );
+
+      const result = calculateSignal(
+        candles,
+        symbol,
+        timeframe
+      );
+
+      if (
+        result.signal === "BUY" ||
+        result.signal === "SELL"
+      ) {
+        await sendTelegram(
+          env,
+          chatId,
+          alertText(result)
+        );
+      } else {
+        await sendTelegram(
+          env,
+          chatId,
+          [
+            "⚪ NO SIGNAL",
+            "",
+            `Asset: ${symbol}`,
+            `Timeframe: ${timeframe}`,
+            `Price: ${formatPrice(result.price)}`,
+            `SMIO 23/6/6: ${
+              Number.isFinite(Number(result.smio))
+                ? Number(result.smio).toFixed(4)
+                : "N/A"
+            }`,
+            "",
+            "No SMIO zero-line crossover."
+          ].join("\n")
+        );
+      }
+
+    } catch (error) {
+      await sendTelegram(
+        env,
+        chatId,
+        `Signal error: ${error.message}`
+      );
+    }
+
+    return;
   }
 }
 
@@ -810,189 +758,69 @@ export default {
       return new Response("OK");
     }
 
-    if (url.pathname === "/admin-watch-schema") {
-      const result = await env.DB.prepare(
-        "SELECT * FROM watches LIMIT 10"
-      ).all();
-
-      return new Response(
-        JSON.stringify(result),
-        { headers: { "Content-Type": "application/json" } }
-      );
-    }
-
-    if (url.pathname === "/admin-db-fix") {
-      const results = [];
-
-      for (const sql of [
-        "ALTER TABLE watches ADD COLUMN last_alert_candle INTEGER",
-        "ALTER TABLE watches ADD COLUMN last_signal TEXT"
-      ]) {
-        try {
-          await env.DB.prepare(sql).run();
-          results.push({ sql, status: "added" });
-        } catch (error) {
-          if (error.message.includes("duplicate column name")) {
-            results.push({ sql, status: "already exists" });
-          } else {
-            results.push({ sql, status: "error", error: error.message });
-          }
-        }
-      }
-
-      return new Response(
-        JSON.stringify({ ok: true, results }),
-        { headers: { "Content-Type": "application/json" } }
-      );
-    }
-
     if (url.pathname === "/") {
       return new Response(
-        "RSI Alert Bot is running."
+        "SMIO 23/6/6 Signal Bot is running."
       );
-    }
-
-    if (
-      url.pathname === "/mt5" &&
-      request.method === "POST"
-    ) {
-      try {
-        const body = await request.json();
-
-        const symbol = normalizeSymbol(body.symbol);
-        const timeframe = String(
-          body.timeframe || ""
-        ).toUpperCase();
-
-        await saveMT5Candles(
-          env,
-          symbol,
-          timeframe,
-          body.candles
-        );
-
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            symbol,
-            timeframe,
-            candles: body.candles.length
-          }),
-          {
-            headers: {
-              "Content-Type": "application/json"
-            }
-          }
-        );
-      } catch (error) {
-        return new Response(
-          JSON.stringify({
-            ok: false,
-            error: error.message
-          }),
-          {
-            status: 400,
-            headers: {
-              "Content-Type": "application/json"
-            }
-          }
-        );
-      }
-    }
-
-    if (url.pathname === "/debug") {
-      try {
-        const symbol = normalizeSymbol(
-          url.searchParams.get("symbol") || "GBPUSD"
-        );
-
-        const tf = (
-          url.searchParams.get("tf") || "1H"
-        ).toUpperCase();
-
-        const candles = await getCandles(symbol, tf);
-        const last = candles.slice(-5);
-
-        return new Response(
-          JSON.stringify(last),
-          {
-            headers: {
-              "Content-Type": "application/json"
-            }
-          }
-        );
-      } catch (error) {
-        return new Response(
-          JSON.stringify({ error: error.message }),
-          {
-            status: 500,
-            headers: {
-              "Content-Type": "application/json"
-            }
-          }
-        );
-      }
     }
 
     if (url.pathname === "/signal") {
-      try {
-        const symbol = normalizeSymbol(
-          url.searchParams.get("symbol") ||
-          "BTCUSD"
-        );
+      const symbol = normalizeSymbol(
+        url.searchParams.get("symbol")
+      );
 
-        const tf = (
-          url.searchParams.get("tf") ||
-          "1H"
+      const timeframe =
+        String(
+          url.searchParams.get("tf") || ""
         ).toUpperCase();
 
+      if (
+        !symbol ||
+        !VALID_TIMEFRAMES.has(timeframe)
+      ) {
+        return Response.json({
+          error: "Use ?symbol=EURUSD&tf=15M"
+        }, { status: 400 });
+      }
+
+      try {
         const candles = await getCandles(
           symbol,
-          tf
+          timeframe
         );
 
-        const result = calculateSignal(
-          candles,
-          symbol,
-          tf
-        );
-
-        return new Response(
-          JSON.stringify({
+        return Response.json(
+          calculateSignal(
+            candles,
             symbol,
-            timeframe: tf,
-            ...result
-          }),
-          {
-            headers: {
-              "Content-Type": "application/json"
-            }
-          }
+            timeframe
+          )
         );
+
       } catch (error) {
-        return new Response(
-          JSON.stringify({
-            error: error.message
-          }),
-          {
-            status: 500,
-            headers: {
-              "Content-Type": "application/json"
-            }
-          }
-        );
+        return Response.json({
+          error: error.message
+        }, { status: 500 });
       }
     }
 
-    return new Response(
-      "Not Found",
-      { status: 404 }
-    );
+    return new Response("Not found", {
+      status: 404
+    });
   },
 
   async scheduled(event, env, ctx) {
     ctx.waitUntil(
-      scanWatches(env)
+      (async () => {
+        try {
+          await ensureDatabase(env);
+          await scanWatches(env);
+        } catch (error) {
+          console.error(
+            `Scheduled scan error: ${error.message}`
+          );
+        }
+      })()
     );
   }
 };

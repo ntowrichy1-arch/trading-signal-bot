@@ -818,6 +818,17 @@ export default {
       return new Response("OK");
     }
 
+    if (url.pathname === "/admin-watch-schema") {
+      const result = await env.DB.prepare(
+        "SELECT * FROM watches LIMIT 10"
+      ).all();
+
+      return new Response(
+        JSON.stringify(result),
+        { headers: { "Content-Type": "application/json" } }
+      );
+    }
+
     if (url.pathname === "/admin-db-fix") {
       const results = [];
 

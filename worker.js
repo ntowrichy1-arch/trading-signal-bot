@@ -206,88 +206,147 @@ function calculateRSI1(candles) {
   };
 }
 
+
 function calculateSignal(candles, symbol, timeframe) {
-  if (!candles || candles.length < 70) {
+  if (!Array.isArray(candles) || candles.length < 50) {
     return {
       symbol,
       timeframe,
       signal: "NO SIGNAL",
-      rsi: null,
-      previousRsi: null,
-      ema10: null,
-      envelopeUpper: null,
-      envelopeMiddle: null,
-      envelopeLower: null,
       price: candles?.at(-1)?.close ?? null,
-      message: "Not enough market data."
+      smio: null,
+      previousSmio: null,
+      smi: null,
+      signalLine: null,
+      candleTime: candles?.at(-1)?.time ?? null,
+      message: "Not enough candles for SMIO 23/6/6."
     };
   }
 
-  const price = candles.at(-1).close;
+  const closes = candles.map(c => Number(c.close));
 
-  const ema10 = calculateEMA(candles, 10);
-  const envelope = calculateEnvelope(
-    candles,
-    70,
-    0.900
-  );
+  function emaSeries(values, period) {
+    const result = new Array(values.length).fill(null);
+    const alpha = 2 / (period + 1);
 
-  const rsi = calculateRSI1(candles);
+    let seed = [];
+    let ema = null;
 
-  const currentRsi = rsi.current;
-  const previousRsi = rsi.previous;
+    for (let i = 0; i < values.length; i++) {
+      const value = Number(values[i]);
 
-  let signal = "NO SIGNAL";
-  let message =
-    "The three strategy conditions are not aligned.";
+      if (!Number.isFinite(value)) {
+        continue;
+      }
 
-  /*
-    SELL:
-    1. RSI(1) crosses UP through 90
-    2. Price is above the upper Envelope
-    3. Price is above EMA 10
-  */
-  if (
-    previousRsi < 90 &&
-    currentRsi >= 90 &&
-    price > envelope.upper &&
-    price > ema10
-  ) {
-    signal = "SELL";
-    message =
-      "RSI(1) crossed UP through 90, price is above the upper Envelope, and price is above EMA 10.";
+      if (ema === null) {
+        seed.push(value);
+
+        if (seed.length === period) {
+          ema = seed.reduce((a, b) => a + b, 0) / period;
+          result[i] = ema;
+        }
+      } else {
+        ema = alpha * value + (1 - alpha) * ema;
+        result[i] = ema;
+      }
+    }
+
+    return result;
   }
 
-  /*
-    BUY:
-    1. RSI(1) crosses DOWN through 10
-    2. Price is below the lower Envelope
-    3. Price is below EMA 10
-  */
-  else if (
-    previousRsi > 10 &&
-    currentRsi <= 10 &&
-    price < envelope.lower &&
-    price < ema10
+  // SMIO 23 / 6 / 6
+  const longLength = 23;
+  const shortLength = 6;
+  const signalLength = 6;
+
+  const change = new Array(closes.length).fill(null);
+  const absChange = new Array(closes.length).fill(null);
+
+  for (let i = 1; i < closes.length; i++) {
+    change[i] = closes[i] - closes[i - 1];
+    absChange[i] = Math.abs(change[i]);
+  }
+
+  const shortChange = emaSeries(change, shortLength);
+  const shortAbsChange = emaSeries(absChange, shortLength);
+
+  const doubleChange = emaSeries(shortChange, longLength);
+  const doubleAbsChange = emaSeries(shortAbsChange, longLength);
+
+  const smi = new Array(closes.length).fill(null);
+
+  for (let i = 0; i < closes.length; i++) {
+    if (
+      doubleChange[i] !== null &&
+      doubleAbsChange[i] !== null &&
+      Math.abs(doubleAbsChange[i]) > 1e-15
+    ) {
+      smi[i] = 100 * doubleChange[i] / doubleAbsChange[i];
+    }
+  }
+
+  const signalLine = emaSeries(smi, signalLength);
+
+  const smio = new Array(closes.length).fill(null);
+
+  for (let i = 0; i < closes.length; i++) {
+    if (smi[i] !== null && signalLine[i] !== null) {
+      smio[i] = smi[i] - signalLine[i];
+    }
+  }
+
+  const currentSMIO = smio.at(-1);
+  const previousSMIO = smio.at(-2);
+  const price = closes.at(-1);
+  const candleTime = candles.at(-1)?.time ?? null;
+
+  if (
+    !Number.isFinite(currentSMIO) ||
+    !Number.isFinite(previousSMIO)
   ) {
+    return {
+      symbol,
+      timeframe,
+      signal: "NO SIGNAL",
+      price,
+      smio: currentSMIO,
+      previousSmio: previousSMIO,
+      smi: smi.at(-1),
+      signalLine: signalLine.at(-1),
+      candleTime,
+      message: "SMIO is not ready."
+    };
+  }
+
+  let signal = "NO SIGNAL";
+
+  // BUY: SMIO crosses UP through zero
+  if (previousSMIO <= 0 && currentSMIO > 0) {
     signal = "BUY";
-    message =
-      "RSI(1) crossed DOWN through 10, price is below the lower Envelope, and price is below EMA 10.";
+  }
+
+  // SELL: SMIO crosses DOWN through zero
+  else if (previousSMIO >= 0 && currentSMIO < 0) {
+    signal = "SELL";
   }
 
   return {
     symbol,
     timeframe,
     signal,
-    rsi: currentRsi,
-    previousRsi,
-    ema10,
-    envelopeUpper: envelope.upper,
-    envelopeMiddle: envelope.middle,
-    envelopeLower: envelope.lower,
     price,
-    message,
-    candleTime: candles.at(-1).time
+    smio: currentSMIO,
+    previousSmio: previousSMIO,
+    smi: smi.at(-1),
+    signalLine: signalLine.at(-1),
+    candleTime,
+    message:
+      signal === "BUY"
+        ? "SMIO 23/6/6 crossed UP through zero."
+        : signal === "SELL"
+          ? "SMIO 23/6/6 crossed DOWN through zero."
+          : "No SMIO zero-line crossover."
   };
 }
 

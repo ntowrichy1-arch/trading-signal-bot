@@ -516,7 +516,7 @@ async function handleTelegram(update, env) {
         await sendTelegram(
           env,
           chatId,
-          "Usage: /watch GBPUSD 1H\\n\\nTimeframes: 5M 15M 30M 1H 2H 4H 1D"
+          `DEBUG VALIDATION: symbol=${JSON.stringify(symbol)} | tf=${JSON.stringify(tf)} | valid=${VALID_TIMEFRAMES.has(tf)} | keys=${JSON.stringify([...VALID_TIMEFRAMES])}`
         );
         return;
       }

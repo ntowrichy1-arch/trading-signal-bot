@@ -722,6 +722,24 @@ async function handleTelegram(update, env) {
         timeframe
       );
 
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO watches
+          (
+            chat_id,
+            symbol,
+            timeframe,
+            last_alert_candle,
+            last_signal,
+            created_at
+          )
+        VALUES (?, ?, ?, NULL, NULL, ?)
+      `).bind(
+        String(chatId),
+        symbol,
+        timeframe,
+        Math.floor(Date.now() / 1000)
+      ).run();
+
       if (
         result.signal === "BUY" ||
         result.signal === "SELL"

@@ -406,30 +406,31 @@ async function sendTelegram(env, chatId, text) {
 }
 
 async function ensureDatabase(env) {
-  try {
-    await env.DB.prepare(`
-      CREATE TABLE IF NOT EXISTS watches (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        chat_id TEXT NOT NULL,
-        symbol TEXT NOT NULL,
-        timeframe TEXT NOT NULL,
-        last_alert_candle INTEGER,
-        last_signal TEXT,
-        created_at INTEGER NOT NULL,
-        UNIQUE(chat_id, symbol, timeframe)
-      )
-    `).run();
-  } catch (error) {
-    if (
-      error.message.includes("already exists") ||
-      error.message.includes("schema")
-    ) {
-      return;
-    }
-    throw error;
-  }
-}
+  const info = await env.DB.prepare(
+    "PRAGMA table_info(watches)"
+  ).all();
 
+  const columns = (info.results || []).map(row => row.name);
+
+  if (columns.length && columns.includes("mode")) {
+    await env.DB.prepare(
+      "DROP TABLE IF EXISTS watches"
+    ).run();
+  }
+
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS watches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chat_id TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      timeframe TEXT NOT NULL,
+      last_alert_candle INTEGER,
+      last_signal TEXT,
+      created_at INTEGER NOT NULL,
+      UNIQUE(chat_id, symbol, timeframe)
+    )
+  `).run();
+}
 async function scanWatches(env) {
   const result = await env.DB.prepare(
     `SELECT

@@ -502,7 +502,7 @@ async function handleTelegram(update, env) {
 
   const text = String(message.text || "").trim();
   const parts = text.split(/\s+/);
-  const command = (parts[0] || "").toLowerCase();
+  const command = (parts[0] || "").toLowerCase().split("@")[0];
 
   await ensureDatabase(env);
 

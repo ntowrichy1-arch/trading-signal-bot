@@ -97,17 +97,35 @@ async function getCandles(symbol, timeframe) {
 
   const url =
     `${YAHOO}/${encodeURIComponent(yahooSymbol)}` +
-    `?interval=${config.interval}&range=${config.range}`;
+    `?interval=${config.interval}` +
+    `&range=${config.range}` +
+    `&includePrePost=false` +
+    `&events=div%2Csplits`;
 
-  const response = await fetch(url);
+  let response = await fetch(url, {
+    headers: {
+      "User-Agent": "Mozilla/5.0",
+      "Accept": "application/json,text/plain,*/*"
+    }
+  });
+
+  if (response.status === 429) {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+
+    response = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/json,text/plain,*/*"
+      }
+    });
+  }
 
   if (!response.ok) {
-    throw new Error(
-      `Yahoo HTTP ${response.status} for ${yahooSymbol}`
-    );
+    throw new Error(`Yahoo HTTP ${response.status} for ${yahooSymbol}`);
   }
 
   const data = await response.json();
+
   const result = data?.chart?.result?.[0];
 
   if (!result) {
@@ -120,60 +138,55 @@ async function getCandles(symbol, timeframe) {
   const candles = [];
 
   for (let i = 0; i < timestamps.length; i++) {
-    const open = Number(quote.open?.[i]);
-    const high = Number(quote.high?.[i]);
-    const low = Number(quote.low?.[i]);
-    const close = Number(quote.close?.[i]);
-    const volume = Number(quote.volume?.[i] || 0);
+    const open = quote.open?.[i];
+    const high = quote.high?.[i];
+    const low = quote.low?.[i];
+    const close = quote.close?.[i];
 
     if (
-      Number.isFinite(open) &&
-      Number.isFinite(high) &&
-      Number.isFinite(low) &&
-      Number.isFinite(close)
+      open == null ||
+      high == null ||
+      low == null ||
+      close == null
     ) {
-      candles.push({
-        time: timestamps[i],
-        open,
-        high,
-        low,
-        close,
-        volume
-      });
+      continue;
     }
+
+    candles.push({
+      time: timestamps[i],
+      open,
+      high,
+      low,
+      close,
+      volume: quote.volume?.[i] ?? 0
+    });
   }
 
-  let output = candles;
-
-  if (timeframe === "2H") {
-    output = resampleCandles(candles, 2);
+  if (timeframe === "2H" || timeframe === "4H") {
+    return resampleCandles(
+      candles,
+      timeframe === "2H" ? 2 : 4
+    );
   }
-
-  if (timeframe === "4H") {
-    output = resampleCandles(candles, 4);
-  }
-
-  /*
-    Remove the currently forming candle.
-    Yahoo's last candle can still be incomplete.
-  */
-  const now = Math.floor(Date.now() / 1000);
 
   const intervalSeconds = {
     "5M": 300,
     "15M": 900,
     "30M": 1800,
     "1H": 3600,
-    "2H": 7200,
-    "4H": 14400,
     "1D": 86400
   }[timeframe];
 
-  output = output.filter(
-    c => c.time + intervalSeconds <= now
-  );
+  if (intervalSeconds && candles.length) {
+    const now = Math.floor(Date.now() / 1000);
+    const last = candles[candles.length - 1];
 
-  return output;
+    if (now - last.time < intervalSeconds) {
+      candles.pop();
+    }
+  }
+
+  return candles;
 }
 
 function emaSeries(values, period) {

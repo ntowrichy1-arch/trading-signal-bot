@@ -466,14 +466,10 @@ function alertText(result) {
       `Asset: ${result.symbol}`,
       `Timeframe: ${result.timeframe}`,
       `Price: ${formatPrice(result.price)}`,
-      `EMA 10: ${formatPrice(result.ema10)}`,
-      `Envelope Upper: ${formatPrice(result.envelopeUpper)}`,
-      `RSI(1): ${result.rsi}`,
+      `SMIO: ${Number(result.smio).toFixed(4)}`,
       "",
-      "RSI(1) crossed UP through 90.",
-      "Price is above the upper Envelope.",
-      "Price is above EMA 10."
-    ].join("\n");
+      "SMIO 23/6/6 crossed DOWN through zero."
+    ].join("\\n");
   }
 
   return [
@@ -482,14 +478,10 @@ function alertText(result) {
     `Asset: ${result.symbol}`,
     `Timeframe: ${result.timeframe}`,
     `Price: ${formatPrice(result.price)}`,
-    `EMA 10: ${formatPrice(result.ema10)}`,
-    `Envelope Lower: ${formatPrice(result.envelopeLower)}`,
-    `RSI(1): ${result.rsi}`,
+    `SMIO: ${Number(result.smio).toFixed(4)}`,
     "",
-    "RSI(1) crossed DOWN through 10.",
-    "Price is below the lower Envelope.",
-    "Price is below EMA 10."
-  ].join("\n");
+    "SMIO 23/6/6 crossed UP through zero."
+  ].join("\\n");
 }
 
 async function handleTelegram(update, env) {
